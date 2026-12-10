@@ -65,6 +65,14 @@ if (!window.__sdirTextUndoInstalled) {
   document.addEventListener('change', event => {
     if (composing.has(event.target)) event.stopPropagation();
   }, true);
+  document.addEventListener('submit', event => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-ime-submit')) return;
+    if (composing.has(form.querySelector('[data-ime-commit]'))) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
   document.addEventListener('keydown', event => {
     const target = event.target;
     if (imeInput(target) && (event.isComposing || composing.has(target) || event.keyCode === 229)) {

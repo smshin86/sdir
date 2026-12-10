@@ -159,6 +159,9 @@ pub(super) fn finish_context(
     let _ = owner;
     match result {
         Ok(Some(sdir::utility::SDIR_MENU_SELECTED)) => state.context = Some(context),
+        Ok(Some(sdir::utility::SDIR_MENU_NEW_FOLDER)) if context.background => {
+            state.dialog = Some(Dialog::NewFolder(folder.clone()));
+        }
         Err(error) => {
             state.notice = error;
             state.context = Some(context);
@@ -826,7 +829,19 @@ pub(super) fn BatchRenameDialog(mut model: Signal<AppModel>) -> Element {
             }
         }
     } else {
-    div{class:"batch-fields",for (i,label) in ["찾을 글자","바꿀 글자","앞에 추가","뒤에 추가","시작 번호 (선택)"].iter().enumerate(){label{span{"{label}"}input{class:"batch-field","data-ime-commit":"true","data-field":i,value:"{values[i]}",maxlength:200,onchange:move|e:FormEvent|change_pattern(model,i,e.value())}}}}
+    div{class:"batch-fields",
+        for (i,label) in ["찾을 글자","바꿀 글자","앞에 추가","뒤에 추가","시작 번호 (선택)"].iter().enumerate(){
+            label{span{"{label}"}
+                if i == 4 {
+                    input{class:"batch-field","data-field":i,r#type:"number",min:0,value:"{values[i]}",
+                        oninput:move|e:FormEvent|change_pattern(model,i,e.value())}
+                } else {
+                    input{class:"batch-field","data-ime-commit":"true","data-field":i,initial_value:"{values[i]}",maxlength:200,
+                        onchange:move|e:FormEvent|change_pattern(model,i,e.value())}
+                }
+            }
+        }
+    }
     }
     div{class:"batch-preview",match b.result{Some(Ok(pairs))=>rsx!{for pair in pairs{div{class:"rename-preview",span{"{pair.source.name()}"}span{"→"}strong{"{pair.name}"}}}},Some(Err(e))=>rsx!{p{class:"batch-error","{e}"}},None=>rsx!{p{"미리보기 확인 중…"}}}}
     div{class:"modal-actions",button{class:"batch-cancel",onclick:move |_|close_batch(model,&cancel),"취소"}button{class:"primary batch-apply",disabled:!ready,onclick:move |_|{let pairs=model.read().batch.as_ref().and_then(|b|b.result.as_ref()).and_then(|r|r.as_ref().ok()).cloned();if let Some(pairs)=pairs{let pairs=pairs.into_iter().filter(|p|p.source.name()!=p.name).collect();model.write().batch=None;submit(model,&apply,FileAction::BatchRename{pairs});}},"적용"}}

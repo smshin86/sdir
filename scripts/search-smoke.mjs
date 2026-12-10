@@ -1,9 +1,11 @@
 import fixtures from './test-fixtures.cjs';
 import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';import assert from 'node:assert/strict';import readline from 'node:readline';import {spawn,spawnSync} from 'node:child_process';
 const uacWait=Math.max(120000,Math.min(Number(process.env.SDIR_UAC_WAIT_MS)||600000,1200000));
-const live=process.argv.includes('--live'),source=path.resolve(process.argv[2]||'dist/SDIR.exe'),root=fixtures.create('sdir-audit-'),out=path.resolve(process.env.SDIR_SEARCH_JOURNEY_OUTPUT||'docs/task-id/live-search');fs.mkdirSync(out,{recursive:true});fs.writeFileSync(path.join(root,'.sdir-benchmark'),'owned');const exe=path.join(root,'SDIR.exe');fs.copyFileSync(source,exe);
+const live=process.argv.includes('--live'),acl=process.argv.includes('--acl'),compactStatus=process.argv.includes('--compact-status'),toolbar=process.argv.includes('--toolbar');
+if([live,acl,compactStatus,toolbar].filter(Boolean).length>1)throw Error('Run the search journeys separately');
+const source=path.resolve(process.argv[2]||'dist/SDIR.exe'),root=fixtures.create('sdir-audit-'),out=path.resolve(process.env.SDIR_SEARCH_JOURNEY_OUTPUT||'docs/task-id/live-search');fs.mkdirSync(out,{recursive:true});fs.writeFileSync(path.join(root,'.sdir-benchmark'),'owned');const exe=path.join(root,'SDIR.exe');fs.copyFileSync(source,exe);
 const folder=path.join(root,'scope'),other=path.join(root,'outside'),profile=path.join(root,'profile');for(const p of[folder,other,profile,path.join(folder,'자료')])fs.mkdirSync(p);for(let i=0;i<240;i++)fs.writeFileSync(path.join(folder,`bulk-${String(i).padStart(3,'0')}.txt`),`payload-${i}`);for(const [n,t] of [['회의록-🙂.txt','unicode'],['notes.TXT','case'],['자료/보고서.txt','nested'],['자료/기획 제안.pdf','pdf']])fs.writeFileSync(path.join(folder,n),t);fs.writeFileSync(path.join(other,'outside-only.txt'),'outside');fs.writeFileSync(path.join(folder,'hidden-only.txt'),'hidden');const attr=spawnSync('attrib',['+h',path.join(folder,'hidden-only.txt')],{encoding:'utf8'});assert.equal(attr.status,0);
-const units=p=>Array.from({length:p.length},(_,i)=>p.charCodeAt(i));fs.writeFileSync(path.join(profile,'settings.json'),JSON.stringify({version:1,layout:2,panes:[folder,other,other,other].map(p=>[units(p)]),favorites:[],tree_follow:false,tree_open:false}));
+const units=p=>Array.from({length:p.length},(_,i)=>p.charCodeAt(i));fs.writeFileSync(path.join(profile,'settings.json'),JSON.stringify({version:1,layout:2,theme:compactStatus?'dark':'system',panes:[folder,other,other,other].map(p=>[units(p)]),favorites:[],tree_follow:false,tree_open:false}));
 const report={executable:source,sha256:crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex'),fixture:root,checks:[]},pause=ms=>new Promise(r=>setTimeout(r,ms));let app,ws,helper,helperRecord,crashProxy,manualFixtureFile,id=0;const pending=new Map();
 function windowsPathWithin(root,candidate){const relative=path.win32.relative(root,candidate);return relative===''||(!path.win32.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith(`..${path.win32.sep}`));}
 let powerShellPath;
@@ -12,7 +14,7 @@ function runPowerShellSync(role,args,options){const executable=windowsPowerShell
 async function until(fn,label,timeout=20000){const t=performance.now();while(performance.now()-t<timeout){if(await fn())return;await pause(40);}throw Error('Timeout: '+label);}
 function cdp(method,params={}){return new Promise((resolve,reject)=>{const key=++id,timer=setTimeout(()=>{pending.delete(key);reject(Error('CDP '+method));},10000);pending.set(key,{resolve,reject,timer});ws.send(JSON.stringify({id:key,method,params}));});}
 async function evaluate(expression){const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;}
-async function key(key,modifiers=0){const special={Enter:13,Escape:27,Home:36,End:35,ArrowUp:38,ArrowDown:40,ArrowLeft:37,ArrowRight:39};const code=key.length===1?'Key'+key.toUpperCase():key,v=special[key]||key.toUpperCase().charCodeAt(0);for(const type of['keyDown','keyUp'])await cdp('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode:v,modifiers,...(type==='keyDown'&&key.length===1&&!modifiers?{text:key,unmodifiedText:key}:{})});}
+async function key(key,modifiers=0){const special={Enter:13,Escape:27,Home:36,End:35,ArrowUp:38,ArrowDown:40,ArrowLeft:37,ArrowRight:39};const code=key.length===1?'Key'+key.toUpperCase():key,v=special[key]||key.toUpperCase().charCodeAt(0);for(const type of['keyDown','keyUp'])await cdp('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode:v,modifiers,...(type==='keyDown'&&!modifiers&&(key.length===1||key==='Enter')?{text:key==='Enter'?'\r':key}:{})});}
 async function mouse(selector){let point;await until(async()=>{point=await evaluate(`new Promise(resolve=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e||e.disabled)return resolve(null);if(!e.matches('.file-row'))e.scrollIntoView({block:'nearest',inline:'nearest'});const a=e.getBoundingClientRect(),key=e.dataset.dragKey;requestAnimationFrame(()=>requestAnimationFrame(()=>{if(!e.isConnected||e.disabled||e.dataset.dragKey!==key)return resolve(null);const b=e.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;resolve(b.width>0&&Math.abs(a.x-b.x)<.25&&Math.abs(a.y-b.y)<.25&&Math.abs(a.width-b.width)<.25&&Math.abs(a.height-b.height)<.25&&e.contains(document.elementFromPoint(x,y))?{x,y}:null)}))})`);return !!point;},'stable visible rAF click target');for(const type of['mousePressed','mouseReleased'])await cdp('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,...point});}
 
 
@@ -21,7 +23,7 @@ let serial=0;const calls=new Map();let ready,rejectHelperReady;const helperReady
 async function activationDiagnostics(stage,state,error){const details={stage,error:error?`${error.name||'Error'}: ${error.message||String(error)}`:null,activation:state||null};try{details.native=await native('state');}catch(e){details.nativeError=`${e.name||'Error'}: ${e.message||String(e)}`;}try{details.dom=await evaluate(`(()=>{const visible=e=>{if(!e)return false;const s=getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0};const q=document.querySelector('#global-query'),a=document.querySelector('.app');return {visibility:document.visibilityState,documentHasFocus:document.hasFocus(),activeTag:document.activeElement?.tagName||null,activeId:document.activeElement?.id||null,appVisible:visible(a),appFocused:!!a&&a.contains(document.activeElement),queryVisible:visible(q),queryFocused:!!q&&document.activeElement===q}})()`);}catch(e){details.domError=`${e.name||'Error'}: ${e.message||String(e)}`;}return details;}
 async function activateAndVerify(stage,expectedWindow){let state,error;try{state=await native('activate');}catch(e){error=e;}if(!error&&state?.foreground===true&&state.hwnd===expectedWindow&&state.main_hwnd===expectedWindow&&state.foreground_hwnd===expectedWindow)return state;const details=await activationDiagnostics(stage,state,error);(report.activationFailures??=[]).push(details);throw Error(`Native activation failed at ${stage}; main=${state?.main_hwnd??state?.hwnd??'unknown'} foreground=${state?.foreground_hwnd??'unknown'} expected=${expectedWindow}`);}
 async function native(action,extra={}){return new Promise((resolve,reject)=>{const id=++serial,timer=setTimeout(()=>{calls.delete(id);reject(Error('native '+action+helperErrors));},10000);calls.set(id,{resolve,reject,timer});try{helper.stdin.write(JSON.stringify({id,action,pid:app.pid,...extra})+'\n');}catch(error){calls.delete(id);clearTimeout(timer);reject(error);}});}
-async function input(selector,text){await mouse(selector);await key('a',2);await cdp('Input.insertText',{text});await until(()=>evaluate(`document.querySelector(${JSON.stringify(selector)}).value===${JSON.stringify(text)}`),'input value');}
+async function input(selector,text){await mouse(selector==='#address-0'?'[data-pane="0"] .address-edit':selector);await until(()=>evaluate(`document.activeElement===document.querySelector(\${JSON.stringify(selector)})`),'input focused '+selector);await key('a',2);await cdp('Input.insertText',{text});await until(()=>evaluate(`document.querySelector(${JSON.stringify(selector)}).value===${JSON.stringify(text)}`),'input value');}
 async function query(text,count,names){await evaluate(`window.__oldSearchSummary=document.querySelector('.results-summary')`);await input('#global-query',text);await until(()=>evaluate(`(()=>{const e=document.querySelector('.results-summary');return e&&e!==window.__oldSearchSummary&&e.querySelector('strong')?.textContent===${JSON.stringify(count+'개 결과')}&&!document.querySelector('.query-wait')&&document.querySelector('#global-query').value===${JSON.stringify(text)}&&${names?`JSON.stringify([...document.querySelectorAll('.search-result strong')].map(e=>e.textContent).sort())===${JSON.stringify(JSON.stringify([...names].sort()))}`:'true'}})()`),'new query result '+text,30000);if(names)assert.deepEqual((await evaluate(`[...document.querySelectorAll('.search-result strong')].map(e=>e.textContent)`)).sort(),[...names].sort());}
 async function openSearchSettings(){await mouse('.settings-toggle');await until(()=>evaluate(`!!document.querySelector('.preferences')&&document.querySelectorAll('.preferences .index-actions').length===1&&document.querySelectorAll('.preferences .index-count').length===1`),'index settings in Preferences');assert.equal(await evaluate(`!!document.querySelector('.search-panel .search-index-strip,.search-panel .index-actions,.search-panel .index-count,.search-panel .index-root,.search-panel .index-warning,.search-panel .index-stop,.search-panel .volume-index-start')`),false);assert.equal(await evaluate(`!document.querySelector('.search-panel .search-index-settings')&&!!document.querySelector('.settings-toggle')`),true);assert.equal(await evaluate(`document.querySelector('.search-panel')?.hasAttribute('data-index-host')`),true);}
 async function closeSearchSettings(){await mouse('.preferences-heading button');await until(()=>evaluate(`!document.querySelector('.preferences')`),'search settings closed');}
@@ -38,6 +40,61 @@ try{
  helperRecord={role:'native-control-helper',executable:windowsPowerShellPath(),errorCode:null,status:null,signal:null};(report.powerShell??=[]).push(helperRecord);helper=spawn(helperRecord.executable,['-NoProfile','-ExecutionPolicy','Bypass','-File',path.resolve('scripts/performance-native.ps1'),'-OwnedRoot',root],{stdio:['pipe','pipe','pipe']});helper.once('error',e=>{helperRecord.errorCode=e.code??e.name??'unknown';helperRecord.status=helper.exitCode;helperRecord.signal=helper.signalCode;helperErrors+=` PowerShell spawn error.code=${helperRecord.errorCode}; status=${helperRecord.status}`;rejectHelperReady(Error(helperErrors));});helper.once('exit',(status,signal)=>{helperRecord.status=status;helperRecord.signal=signal;});let helperStderrSeen=false;helper.stderr.on('data',()=>{if(!helperStderrSeen){helperStderrSeen=true;helperErrors+=' PowerShell stderr received (content omitted)';}});readline.createInterface({input:helper.stdout}).on('line',line=>{const j=JSON.parse(line);if(j.ready)return ready();const p=calls.get(j.id);if(p){calls.delete(j.id);clearTimeout(p.timer);j.ok?p.resolve(j.value):p.reject(Error(j.error));}});await Promise.race([helperReady,pause(10000).then(()=>{throw Error('native helper start '+helperErrors);})]);
  app=spawn(exe,[],{env:{...process.env,SDIR_PROFILE_DIR:profile,SDIR_DEBUG_PORT:'19421'},stdio:'ignore'});let target;await until(async()=>{try{target=(await(await fetch('http://127.0.0.1:19421/json')).json()).find(p=>p.type==='page');return !!target;}catch{return false;}},'WebView');ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});ws.onmessage=e=>{const j=JSON.parse(e.data),p=pending.get(j.id);if(p){pending.delete(j.id);clearTimeout(p.timer);j.error?p.reject(Error(JSON.stringify(j.error))):p.resolve(j.result);}};
  await until(()=>evaluate(`document.querySelectorAll('.pane[data-auto-watch="ready"]').length===2&&!document.querySelector('button[title="읽기 취소"]')`),'two ready panes');const state=await native('state'),window=state.main_hwnd??state.hwnd;assert(window);assert.equal(state.hwnd,window);await native('resize');await activateAndVerify('before-first-rAF-mouse',window);
+ if(toolbar){
+   const titleCheck=runPowerShellSync('owned-window-title',['-NoProfile','-Command',`[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-Process -Id ${app.pid}).MainWindowTitle`],{encoding:'utf8'});
+   const version=fs.readFileSync(new URL('../Cargo.toml',import.meta.url),'utf8').match(/^version = "([0-9.]+)"$/m)?.[1];
+   assert(version);
+   assert.equal(titleCheck.stdout.trim(),`SDIR ${version} · Windows`);
+   await mouse('.layout-switch button[title="4분할"]');
+   report.minWindow=await native('resize',{width:980,height:580});
+   await until(()=>evaluate("window.innerWidth<=980&&window.innerHeight<=580&&document.querySelectorAll('.pane').length===4"),'minimum four-pane viewport');
+   assert.equal(await evaluate("document.querySelector('.app-header').innerText.includes('나의 파일 작업공간')"),false);
+   if(!await evaluate("Boolean(document.querySelector('#file-action-bar'))"))await mouse('.action-bar-toggle');
+   await until(()=>evaluate("Boolean(document.querySelector('.app-header > #file-action-bar') && !document.querySelector('.workspace #file-action-bar'))"),'toolbar in the application header');
+   const panesHeight=await evaluate("document.querySelector('.panes').clientHeight");
+   await mouse('#file-action-bar button[aria-label="새 폴더"]');
+   await input('.dialog-input','toolbar-new-folder');
+   await mouse('.modal-actions .primary');
+   await until(()=>fs.existsSync(path.join(folder,'toolbar-new-folder')),'toolbar created an actual folder');
+   await mouse('.action-bar-toggle');
+   await until(()=>evaluate("!document.querySelector('#file-action-bar') && document.querySelector('.action-bar-toggle').getAttribute('aria-expanded')==='false'"),'hide the file toolbar');
+   assert.equal(await evaluate("document.querySelector('.panes').clientHeight"),panesHeight);
+   await mouse('.action-bar-toggle');
+   await until(()=>evaluate("Boolean(document.querySelector('.app-header #file-action-bar'))"),'restore the file toolbar');
+   assert(await evaluate("Array.from(document.querySelectorAll('.pane')).every(p=>{const list=p.querySelector('.list-scroll'),row=list?.querySelector('.file-row');return row&&list.clientHeight>=row.offsetHeight})"));
+   check('Version in the native title, real new-folder action, and toolbar toggle preserve all four panes at minimum size');
+ }else if(compactStatus){
+   await mouse('.layout-switch button[title="4분할"]');
+   await until(()=>evaluate(`document.querySelectorAll('.pane[data-auto-watch="ready"]').length===4`),'four ready panes');
+   report.minWindow=await native('resize',{width:980,height:580});
+   await until(()=>evaluate('window.innerWidth<=980&&window.innerHeight<=580'),'minimum native viewport');
+   await mouse('.search-toggle');
+   await mouse('.search-resizer');
+   for(let i=0;i<14;i++)await key('ArrowLeft');
+   await until(()=>evaluate(`(() => {
+     const panes=[...document.querySelectorAll('.pane')];
+     const sidebarLabels=[...document.querySelectorAll('.tree-follow > span,.network-drive-controls summary')];
+     return sidebarLabels.length===2&&sidebarLabels.every(label=>getComputedStyle(label).whiteSpace==='nowrap')&&
+       panes.length===4&&panes.every(pane=>{
+       const footer=pane.querySelector('.pane-status');
+       const text=footer.querySelector('.watch-state');
+       const label=document.createRange();label.selectNodeContents(text);
+       const list=pane.querySelector('.list-scroll');
+       const row=list?.querySelector('.file-row');
+       return pane.clientWidth<=145&&text.textContent==='자동 갱신'&&label.getClientRects().length===1&&
+         text.scrollWidth<=text.clientWidth&&footer.scrollHeight<=footer.clientHeight&&
+         [...footer.querySelectorAll('.pane-item-count,.pane-group-items,.selection-invert')].every(e=>getComputedStyle(e).display==='none')&&
+         row&&list.clientHeight>=row.offsetHeight;
+     });
+   })()`),'compact status displays only one complete line in all four panes');
+   const narrow=await cdp('Page.captureScreenshot',{format:'png'});
+   fs.writeFileSync(path.join(out,'compact-status-narrow.png'),Buffer.from(narrow.data,'base64'));
+   for(let i=0;i<14;i++)await key('ArrowRight');
+   await until(()=>evaluate(`Array.from(document.querySelectorAll('.pane')).every(pane=>
+     pane.clientWidth>210&&['.pane-item-count','.pane-group-items','.selection-invert'].every(selector=>
+       getComputedStyle(pane.querySelector(selector)).display!=='none'))`),'wider panes restore counts and controls');
+   check('Four dark panes keep the automatic refresh label readable at the narrowest search width and restore controls when widened');
+ }else{
  await mouse('[data-pane="0"] .file-row');await until(()=>evaluate(`document.activeElement===document.querySelector('[data-pane="0"] .list-scroll')`),'list focus');await key('f',10);await until(()=>evaluate(`document.activeElement.id==='global-query'`),'Ctrl+Shift+F focus');await input('#global-query','보고서');assert(!(await evaluate(`!!document.querySelector('.results-summary')`)));check('J39 global shortcut opens built-in search; typing before indexing does not claim results');
  assert.equal(await evaluate(`document.querySelector('.status-message').textContent.includes('색인')`),false,'index guidance belongs in search settings');
  await index();await until(()=>evaluate(`document.querySelector('.results-summary strong')?.textContent==='1개 결과'`),'pretyped query executes after indexing');assert.equal(await evaluate(`document.querySelector('.search-result strong').textContent`),'보고서.txt');check('J39 initial scoped recursive index finds pretyped Korean filename in nested folder');
@@ -105,11 +162,46 @@ try{
  if(fs.existsSync(largeReport)){const j=JSON.parse(fs.readFileSync(largeReport,'utf8'));const p=path.join(j.fixture,'작업');if(j.sha256===report.sha256&&j.count>=100000&&fs.existsSync(p))cancelRoot=p;}
  if(!cancelRoot&&process.argv.includes('--large')){cancelRoot=fixtures.create('sdir-search-cancel-');for(let i=0;i<100000;i++)fs.writeFileSync(path.join(cancelRoot,`sample-${i}.txt`),'');report.cancelFixture=cancelRoot;}
  if(cancelRoot){await address(cancelRoot);await openSearchSettings();await mouse('.preferences .index-actions button.primary');await mouse('.preferences .index-stop');await until(()=>evaluate(`document.querySelector('.preferences .index-error')?.textContent.includes('취소')&&!document.querySelector('.search-panel .search-error')&&!document.querySelector('.results-summary')`),'cancel real large index in Settings');await closeSearchSettings();await pause(500);assert(!(await evaluate(`!!document.querySelector('.results-summary')`)));await address(folder);await index();await query('회의록',1,['회의록-🙂.txt']);check('J39 cancel 100k-folder indexing shows an index error in Settings, discards late results and recovers');}else{report.gaps=['Large-index cancellation input absent; run verify-journeys.ps1 -Large for this case'];}
- if(live){
+ if(live||acl){
    await query('sdirLiveNoSuchBeforeStart',0,[]);await openSearchSettings();await mouse('.preferences .volume-index-start');console.log('WAITING_FOR_WINDOWS_UAC_APPROVAL');
    await waitSearchHost(`Number(document.querySelector('.search-panel')?.dataset.indexHost)>0`,'elevated search host connects');
    report.afterConsentWindow=await activateAndVerify('after-UAC',window);
    await mouse('.drive-index-settings summary');
+   if(acl){
+     const drive=path.parse(folder).root;
+     await until(()=>evaluate(`Array.from(document.querySelectorAll('.drive-index-entry[data-phase="live"] strong')).some(e=>e.textContent.trim().toLowerCase()===${JSON.stringify(drive.toLowerCase())})`),'fixture drive is tracking',240000);
+     await closeSearchSettings();
+     const tag='sdiracl'+crypto.randomBytes(8).toString('hex');
+     const names=[tag+'-shared.txt',tag+'-private.txt'];
+     const files=names.map(name=>path.join(folder,name));
+     for(const file of files)fs.writeFileSync(file,'owned SDIR ACL fixture');
+     const icacls=path.join(process.env.SystemRoot||process.env.SYSTEMROOT,'System32','icacls.exe');
+     const denied=new Set();
+     function readAccess(file,deny){
+       const result=spawnSync(icacls,[file,...(deny?['/deny','*S-1-1-0:(RD)']:['/remove:d','*S-1-1-0'])]);
+       assert.equal(result.status,0,`ACL update failed (${result.error?.code??result.status})`);
+       if(deny)denied.add(file);else denied.delete(file);
+     }
+     try{
+       readAccess(files[1],true);
+       await query(tag,1,[names[0]]);
+       const searchTime=await evaluate(`document.querySelector('.results-summary span')?.textContent`);
+       readAccess(files[0],true);
+       await query('ext:txt '+tag,0,[]);
+       readAccess(files[0],false);
+       await query(tag,1,[names[0]]);
+       report.aclQueryTime=searchTime;
+       check('J40 full-drive results and count hide private and revoked files and reflect restored permissions');
+     }finally{
+       for(const file of denied)readAccess(file,false);
+     }
+     assert.equal((await ownedHosts()).length,1);
+     await openSearchSettings();await mouse('.preferences .index-stop');
+     await until(async()=>!(await ownedHosts()).length,'elevated host exits after ACL journey',20000);
+     await closeSearchSettings();
+   }
+ }
+ if(live){
    const runtimeRows='.drive-index-entry[data-phase]:not([data-phase=""]):not([data-phase="unsupported"])';
    const runtimeVolumes=`[...document.querySelectorAll(${JSON.stringify(runtimeRows)})]`;
    await until(()=>evaluate(`(()=>{const rows=${runtimeVolumes};return rows.length>=3&&rows.every(e=>e.dataset.phase==='live')})()`),'all local NTFS drives live in settings',240000);
@@ -135,7 +227,8 @@ try{
    await address(folder);await index();await query('보고서',1,['보고서.txt']);check('J40 ordinary scoped search works after stopping full-drive tracking');
    await openSearchSettings();await mouse('.preferences .volume-index-start');console.log('WAITING_FOR_WINDOWS_UAC_APPROVAL_2_NORMAL_CLOSE');await waitSearchHost(`Number(document.querySelector('.search-panel')?.dataset.indexHost)>0`,'second elevated host');const hosts=await ownedHosts();assert.equal(hosts.length,1);report.closeWhileIndexing=hosts;
  }
- const shot=await cdp('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(out,live?'live-search-ui.png':'folder-search-ui.png'),Buffer.from(shot.data,'base64'));assert((await native('close',{window})).posted);await until(()=>app.exitCode!==null,'normal close');await until(async()=>!(await ownedHosts()).length,'no elevated host after close');
+ }
+ const shot=await cdp('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(out,toolbar?'toolbar-ui.png':compactStatus?'compact-status-restored.png':acl?'acl-search-ui.png':live?'live-search-ui.png':'folder-search-ui.png'),Buffer.from(shot.data,'base64'));assert((await native('close',{window})).posted);await until(()=>app.exitCode!==null,'normal close');await until(async()=>!(await ownedHosts()).length,'no elevated host after close');
  if(live){check('J40 closing the actual app while indexing exits its elevated host');ws.close();
    let connected=false,proxyError;crashProxy=spawn(exe,['--search-worker'],{stdio:['pipe','pipe','ignore']});readline.createInterface({input:crashProxy.stdout}).on('line',line=>{try{const e=JSON.parse(line);if(e.type==='index'&&e.status.host_pid){hostPids.add(e.status.host_pid);report.crashHost=e.status.host_pid;connected=true;}if(e.type==='failure')proxyError=e.message;}catch{}});crashProxy.stdin.write(JSON.stringify({type:'index_volumes',id:555,memory_mib:128})+'\n');console.log('WAITING_FOR_WINDOWS_UAC_APPROVAL_3_PARENT_CRASH');await until(()=>{if(proxyError)throw Error(proxyError);return connected;},'crash-probe elevated host',uacWait);assert((await ownedHosts()).some(p=>p.ProcessId===report.crashHost));crashProxy.kill();await until(()=>crashProxy.exitCode!==null||crashProxy.signalCode!==null,'owned proxy terminated');await until(async()=>!(await ownedHosts()).length,'elevated host exits after parent crash',20000);check('J40 unexpected parent-process termination also exits the elevated read-only host');
  }
@@ -147,5 +240,5 @@ finally{
  report.observedHosts=[...hostPids];ws?.close();if(helper?.stdin&&!helper.stdin.destroyed)helper.stdin.end();
  if(helper&&helperRecord&&helper.exitCode===null&&helper.signalCode===null){await Promise.race([new Promise(resolve=>helper.once('close',resolve)),pause(2000)]);helperRecord.status=helper.exitCode;helperRecord.signal=helper.signalCode;if(helper.exitCode===null&&helper.signalCode===null)helperRecord.closeTimedOut=true;}
  if(crashProxy&&crashProxy.exitCode===null&&crashProxy.signalCode===null)crashProxy.kill();if(app&&app.exitCode===null&&app.signalCode===null)app.kill();
- fs.writeFileSync(path.join(out,live?'live-search-journey.json':'folder-search-journey.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
+ fs.writeFileSync(path.join(out,toolbar?'toolbar-journey.json':compactStatus?'compact-status-journey.json':acl?'acl-search-journey.json':live?'live-search-journey.json':'folder-search-journey.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
 }

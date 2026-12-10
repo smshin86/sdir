@@ -1,4 +1,4 @@
-use dioxus::html::{Code, HasFileData};
+use dioxus::html::{Code, FormValue, HasFileData};
 use dioxus::prelude::*;
 use sdir::{
     filesystem::readable_size,
@@ -50,7 +50,7 @@ const SIDEBAR_MIN_WIDTH: u16 = 155;
 const SIDEBAR_MAX_WIDTH: u16 = 360;
 #[derive(Clone)]
 enum Dialog {
-    NewFolder,
+    NewFolder(NativePath),
     Recycle(Vec<NativePath>),
     Delete(Vec<NativePath>),
 }
@@ -270,7 +270,6 @@ struct AppModel {
     thumbnail_request: Option<(u64, Vec<ThumbnailKey>)>,
     file_appearance: AppearanceCache,
     copy_destination: Option<CopyDestination>,
-    dialog_name: String,
     pastes: BTreeMap<u64, (PasteContext, bool)>,
     job_context: Option<JobContext>,
     undo: Vec<Record>,
@@ -414,7 +413,6 @@ impl AppModel {
             thumbnail_request: None,
             file_appearance: AppearanceCache::default(),
             copy_destination: None,
-            dialog_name: String::new(),
             pastes: BTreeMap::new(),
             job_context: None,
             undo: vec![],
@@ -1452,10 +1450,7 @@ fn dialog(mut model: Signal<AppModel>, kind: &str) {
     let selection = model.read().selected();
     let mut s = model.write();
     match kind {
-        "new" => {
-            s.dialog = Some(Dialog::NewFolder);
-            s.dialog_name = "새 폴더".into();
-        }
+        "new" => s.dialog = Some(Dialog::NewFolder(s.path())),
         "recycle" if !selection.is_empty() => s.dialog = Some(Dialog::Recycle(selection)),
         "delete" if !selection.is_empty() => s.dialog = Some(Dialog::Delete(selection)),
         _ => s.notice = "작업할 항목을 선택하세요.".into(),
@@ -1464,13 +1459,9 @@ fn dialog(mut model: Signal<AppModel>, kind: &str) {
 fn confirm(model: Signal<AppModel>, bridge: &Bridge) {
     let s = model.read();
     let action = match s.dialog.clone() {
-        Some(Dialog::NewFolder) => FileAction::NewFolder {
-            destination: s.path(),
-            name: s.dialog_name.clone(),
-        },
         Some(Dialog::Recycle(sources)) => FileAction::Recycle { sources },
         Some(Dialog::Delete(sources)) => FileAction::Delete { sources },
-        None => return,
+        Some(Dialog::NewFolder(_)) | None => return,
     };
     drop(s);
     submit(model, bridge, action);
@@ -3690,7 +3681,6 @@ fn app() -> Element {
     let appearance_open = s.appearance;
     let context_open = s.context.is_some();
     let copy_destination_open = s.copy_destination.is_some();
-    let modal_name = s.dialog_name.clone();
     let preferences_open = s.preferences_open;
     let workspaces_open = s.workspaces_open;
     let inspector = s.inspector;
@@ -3855,16 +3845,31 @@ fn app() -> Element {
                             focus_list(active_pane(model));
                         }
                     },
-                    h2{match &kind{Dialog::NewFolder=>"새 폴더 만들기",Dialog::Recycle(_)=>"휴지통으로 이동",Dialog::Delete(_)=>"영구 삭제"}}
+                    h2{match &kind{Dialog::NewFolder(_)=>"새 폴더 만들기",Dialog::Recycle(_)=>"휴지통으로 이동",Dialog::Delete(_)=>"영구 삭제"}}
                     if let Dialog::Delete(ref paths)=kind{p{"선택한 {paths.len()}개 항목을 영구 삭제합니다. 휴지통으로 이동하지 않으며 이 작업은 실행 취소할 수 없습니다."}}
                     else if let Dialog::Recycle(ref paths)=kind{p{"선택한 {paths.len()}개 항목을 휴지통으로 이동합니다." if cfg!(windows) {" 위치에 따라 Windows가 영구 삭제 여부를 별도로 확인할 수 있습니다."}}}
-                    else{input{class:"dialog-input new-folder-input","data-ime-commit":"true","aria-label":"새 폴더 이름",initial_value:"{modal_name}",
-                        onmounted:move |_|{
-                            if matches!(model.read().dialog,Some(Dialog::NewFolder)){
-                                let _=document::eval("{const e=document.querySelector('.new-folder-input'),a=document.activeElement;if(e&&(a===e||a===document.body||a?.matches('.app,.list-scroll,button[aria-label=\"새 폴더\"]'))){e.focus({preventScroll:true});e.select();}}");
+                    if let Dialog::NewFolder(destination) = kind {
+                        form { "data-ime-submit": "true",
+                            onsubmit: {let b = bridge.clone(); move |event: FormEvent| {
+                                event.prevent_default();
+                                if let Some(FormValue::Text(name)) = event.get_first("folder-name") {
+                                    submit(model, &b, FileAction::NewFolder { destination: destination.clone(), name });
+                                }
+                            }},
+                            input { class: "dialog-input new-folder-input", name: "folder-name",
+                                "data-ime-commit": "true", "aria-label": "새 폴더 이름", initial_value: "새 폴더",
+                                onmounted: move |_| {
+                                    if matches!(model.read().dialog, Some(Dialog::NewFolder(_))) {
+                                        let _ = document::eval("{const e=document.querySelector('.new-folder-input');if(e){e.focus({preventScroll:true});e.select();}}");
+                                    }
+                                }
                             }
-                        },
-                        onchange:move|e|model.write().dialog_name=e.value(),onkeydown:{let b=bridge.clone();move|e:KeyboardEvent|{e.stop_propagation();if e.key()==Key::Enter&&!e.is_composing(){confirm(model,&b);}if e.key()==Key::Escape{model.write().dialog=None;}}}}}
+                            div { class: "modal-actions",
+                                button { r#type: "button", onclick: move |_| { model.write().dialog = None; focus_list(active_pane(model)); }, "취소" }
+                                button { r#type: "submit", class: "primary dialog-confirm", disabled: job, "확인" }
+                            }
+                        }
+                    } else {
                     div{class:"modal-actions",
                         button{onclick:move |_|model.write().dialog=None,"취소"}
                         button{class:"primary dialog-confirm",disabled:job,
@@ -3882,6 +3887,7 @@ fn app() -> Element {
                             }},
                             onclick:{let b=bridge.clone();move |_|confirm(model,&b)},"확인"
                         }
+                    }
                     }
                 }}
             }
@@ -4652,7 +4658,43 @@ fn SearchPanel(mut model: Signal<AppModel>) -> Element {
                     onclick:move |_|{let mut s=model.write();s.search_expanded=!s.search_expanded;},if expanded{"축소"}else{"확대"}}
                 button{class:"icon-button",title:"검색 닫기","aria-label":"검색 닫기",onclick:move |_|{let mut s=model.write();s.search_open=false;s.search_expanded=false;},"×"}
             }
-            div{class:"search-input-wrap",Icon{kind:"search"}input{id:"global-query","data-ime-commit":"true",onmounted:move |_|{let focus={let s=model.read();s.search_focus==Some(s.interaction)&&s.search_open&&!s.modal_open()};if focus{model.write().search_focus=None;let _=document::eval("window.sdirFocusSearch?.()");}},onkeydown:{let b=bridge.clone();move|e:KeyboardEvent|{e.stop_propagation();if e.is_composing(){return;}if pane_shortcut(&e,model,active_pane(model),&b){return;}if e.key()==Key::Enter{model.write().submit_query();}}},placeholder:if instant{"파일명, ext:pdf, *.txt"}else{"입력 후 Enter로 검색"},initial_value:"{initial_query}",spellcheck:false,onchange:move|e|{let value=e.value();if model.peek().query!=value{model.write().edit_query(value);}}}button{class:"search-submit",title:"검색 실행 (Enter)",onclick:move |_|model.write().submit_query(),"검색"}}
+            form { class: "search-input-wrap", "data-ime-submit": "true",
+                onsubmit: move |event: FormEvent| {
+                    event.prevent_default();
+                    if let Some(FormValue::Text(query)) = event.get_first("query") {
+                        let mut state = model.write();
+                        if state.query != query {
+                            state.edit_query(query);
+                        }
+                        state.submit_query();
+                    }
+                },
+                Icon { kind: "search" }
+                input { id: "global-query", name: "query", "data-ime-commit": "true",
+                    onmounted: move |_| {
+                        let focus = { let s = model.read(); s.search_focus == Some(s.interaction) && s.search_open && !s.modal_open() };
+                        if focus {
+                            model.write().search_focus = None;
+                            let _ = document::eval("window.sdirFocusSearch?.()");
+                        }
+                    },
+                    onkeydown: { let b = bridge.clone(); move |e: KeyboardEvent| {
+                        e.stop_propagation();
+                        if !e.is_composing() {
+                            pane_shortcut(&e, model, active_pane(model), &b);
+                        }
+                    }},
+                    placeholder: if instant { "파일명, ext:pdf, *.txt" } else { "입력 후 Enter로 검색" },
+                    initial_value: "{initial_query}", spellcheck: false,
+                    onchange: move |event: FormEvent| {
+                        let value = event.value();
+                        if model.peek().query != value {
+                            model.write().edit_query(value);
+                        }
+                    },
+                }
+                button { r#type: "submit", class: "search-submit", title: "검색 실행 (Enter)", "검색" }
+            }
             if pane_names.len()>1{
                 label{class:"search-target",span{"결과를 열 패널"}
                     select{class:"search-target-select",value:"{target}",onchange:move|e:FormEvent|{

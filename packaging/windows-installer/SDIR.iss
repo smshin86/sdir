@@ -2,6 +2,7 @@
 
 #define ProductionAppId "SDIR-PerUser-4E7E0A18-79E0-41C0-97C5-65A10A79B3F4"
 #define ProductionAppName "SDIR"
+#define SdirAppVersion "0.6.4"
 #define ProductionGroupName "SDIR"
 #define ProductionRootName "SDIR"
 #define ProductionDir "{localappdata}\Programs\SDIR"
@@ -80,8 +81,8 @@
 [Setup]
 AppId={#AppIdValue}
 AppName={#AppNameValue}
-AppVersion=0.1
-AppVerName={#AppNameValue} 0.1
+AppVersion={#SdirAppVersion}
+AppVerName={#AppNameValue} {#SdirAppVersion}
 AppPublisher=SDIR
 DefaultDirName={#DefaultDirValue}
 DefaultGroupName={#GroupNameValue}
@@ -131,6 +132,7 @@ Filename: "{app}\SDIR.exe"; Description: "SDIR 실행"; WorkingDir: "{app}"; Fla
 const
   AppIdText = '{#AppIdValue}';
   AppNameText = '{#AppNameValue}';
+  AppVersionText = '{#SdirAppVersion}';
   GroupNameText = '{#GroupNameValue}';
 
 #define PAYLOAD_CONSTANTS_CODE
@@ -176,6 +178,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Reason: String;
+  AppLockError: Integer;
 begin
   Result := '';
   NeedsRestart := False;
@@ -197,7 +200,12 @@ begin
     ReleaseInstallerMutex;
     Exit;
   end;
-  if not ProbeExternalLocks(ExpandConstant('{app}'), Reason) then begin
+  if not CloseInstalledAppForUpgrade(ExpandConstant('{app}'), Reason) then begin
+    Result := Reason;
+    Log('SDIR_UPGRADE_CLOSE_REFUSED: ' + Reason);
+    Exit;
+  end;
+  if not ProbeExternalLocks(ExpandConstant('{app}'), Reason, AppLockError) then begin
     Result := Reason;
     Log('SDIR_PREFLIGHT_REFUSED: ' + Reason);
     Exit;
@@ -412,6 +420,7 @@ end;
 function InitializeUninstall(): Boolean;
 var
   Reason: String;
+  AppLockError: Integer;
 begin
   InitializePayloadManifest;
   Result := False;
@@ -427,7 +436,7 @@ begin
     ReleaseInstallerMutex;
     Exit;
   end;
-  if not ProbeExternalLocks(ExpandConstant('{app}'), Reason) then begin
+  if not ProbeExternalLocks(ExpandConstant('{app}'), Reason, AppLockError) then begin
     Log('SDIR_UNINSTALL_REFUSED: ' + Reason);
     SuppressibleMsgBox('실행 중인 SDIR 또는 외부 파일 잠금이 있어 제거를 중단했습니다.' + #13#10 + Reason,
       mbError, MB_OK, IDOK);

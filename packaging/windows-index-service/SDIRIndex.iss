@@ -2,6 +2,9 @@
 #ifndef PriorServiceSha256
   #define PriorServiceSha256 ""
 #endif
+#ifndef AdditionalPriorServiceSha256
+  #define AdditionalPriorServiceSha256 ""
+#endif
 
 [Setup]
 AppId=SDIR-Index-Service-BF7D31D4-84CC-482A-8AE5-45C9BEA4100F
@@ -23,6 +26,9 @@ OutputBaseFilename=SDIR-windows-x64-index-service-setup
 [Files]
 Source: "{#ServiceExecutable}"; DestDir: "{app}"; DestName: "SDIRIndexService.exe"; Flags: ignoreversion
 
+[Registry]
+Root: HKLM64; Subkey: "SOFTWARE\SDIR\IndexService"; ValueType: dword; ValueName: "SearchProtocol"; ValueData: "2"; Flags: uninsdeletevalue uninsdeletekeyifempty
+
 [Code]
 const
   Name = '{#ServiceName}';
@@ -43,7 +49,7 @@ type
 
 var
   OwnerPage: TInputQueryWizardPage;
-  OwnerSid, OwnerArgument: String;
+  OwnerSid, OwnerArgument, UpgradePriorHash: String;
   UpgradeDisabled, UpgradingService: Boolean;
   FreshRegistration: Boolean;
   Committed: Boolean;
@@ -156,11 +162,13 @@ var
 begin
   Result := False;
   Reason := '기존 색인 서비스가 지원되는 이전 설치와 일치하지 않습니다.';
-  if '{#PriorServiceSha256}' = '' then Exit;
   Attrs := GetFileAttributesW(ExpectedImage());
   if (Attrs = PathMissing) or ((Attrs and (FileDirectory or FileReparsePoint)) <> 0) then Exit;
   if GetFileAttributesW(UpgradeBackup()) <> PathMissing then Exit;
-  if CompareText(GetSHA256OfFile(ExpectedImage()), '{#PriorServiceSha256}') <> 0 then Exit;
+  UpgradePriorHash := GetSHA256OfFile(ExpectedImage());
+  if (UpgradePriorHash = '') or
+     ((CompareText(UpgradePriorHash, '{#PriorServiceSha256}') <> 0) and
+      (CompareText(UpgradePriorHash, '{#AdditionalPriorServiceSha256}') <> 0)) then Exit;
   if not RegQueryStringValue(HKLM64, RegistryPath, 'OwnerSid', Sid) or (Sid <> ExpectedSid) then Exit;
   if not RegQueryStringValue(HKLM64, ImageRegistryPath, 'ImagePath', Image) or
     (CompareText(Image, '"' + ExpectedImage() + '"') <> 0) then Exit;
@@ -188,7 +196,7 @@ begin
   end;
   Reason := '기존 색인 서비스 파일을 백업하지 못했습니다.';
   if not FileCopy(ExpectedImage(), UpgradeBackup(), True) then Exit;
-  if CompareText(GetSHA256OfFile(UpgradeBackup()), '{#PriorServiceSha256}') <> 0 then Exit;
+  if CompareText(GetSHA256OfFile(UpgradeBackup()), UpgradePriorHash) <> 0 then Exit;
   UpgradingService := True;
   Result := True;
   Reason := '';
@@ -492,7 +500,7 @@ begin
   if UpgradingService then begin
     if not Committed then begin
       if not FileCopy(UpgradeBackup(), ExpectedImage(), False) or
-        (CompareText(GetSHA256OfFile(ExpectedImage()), '{#PriorServiceSha256}') <> 0) then
+        (CompareText(GetSHA256OfFile(ExpectedImage()), UpgradePriorHash) <> 0) then
         RaiseException('기존 색인 서비스 파일을 복구하지 못했습니다. 관리자용 백업을 유지했습니다.');
     end;
     RestoreDemandStart();

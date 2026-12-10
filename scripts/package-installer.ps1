@@ -739,11 +739,54 @@ try {
         }
         $activeInventoryId = $productionInventoryId
     }
+    # Previous release inventories are compiled from verified build manifests.
+    $previousPath = Join-Path $installerRoot 'previous-inventories.json'
+    $previous = Get-Content -LiteralPath $previousPath -Raw | ConvertFrom-Json
+    if ($previous.schemaVersion -ne 1) { throw 'Unsupported previous installer inventory schema.' }
+    $knownInventoryIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $acceptedInventoryRows) { [void]$knownInventoryIds.Add([string]$entry.InventoryId) }
+    $previousRowCount = 0
+    foreach ($prior in $previous.inventories) {
+        $priorId = [string]$prior.id
+        $priorVersion = [string]$prior.version
+        if ($priorId -cnotmatch '^production-[a-f0-9]{16}-v1$' -or
+            $priorVersion -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or
+            -not $knownInventoryIds.Add($priorId) -or $prior.files.Count -ne $manifest.files.Count) {
+            throw ('Unexpected previous installer inventory: ' + $priorId)
+        }
+        $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in $prior.files) {
+            $destination = [string]$entry.destination
+            $sha = [string]$entry.sha256
+            if (-not ($manifest.files.destination -ccontains $destination) -or
+                -not $seen.Add($destination) -or $sha -cnotmatch '^[a-f0-9]{64}$' -or
+                [long]$entry.bytes -le 0 -or
+                ($destination -ceq 'SDIR.exe' -and $priorId -cne ('production-' + $sha.Substring(0,16) + '-v1'))) {
+                throw ('Unexpected previous installer file: ' + $destination)
+            }
+            [void]$acceptedInventoryRows.Add([ordered]@{
+                InventoryId = $priorId
+                Version = $priorVersion
+                Destination = $destination
+                Bytes = [long]$entry.bytes
+                SHA256 = $sha
+            })
+            $previousRowCount++
+        }
+        if ($TestBuild) {
+            [void]$acceptedInventoryRows.Add([ordered]@{
+                InventoryId = $priorId
+                Destination = [string]$launcherEntry.destination
+                Bytes = [long]$launcherEntry.bytes
+                SHA256 = [string]$launcherEntry.sha256
+            })
+            $previousRowCount++
+        }
+    }
     $acceptedInventoryArray = @($acceptedInventoryRows.ToArray())
     $expectedActiveCount = if ($TestBuild -and $TestBaseline) { 20 } elseif ($TestBuild) { 19 } else { 18 }
-    if ($inventoryArray.Count -ne $expectedActiveCount -or
-        ($TestBuild -and $acceptedInventoryArray.Count -ne 39) -or
-        (-not $TestBuild -and $acceptedInventoryArray.Count -ne 18)) {
+    $expectedInventoryRows = $previousRowCount + $(if ($TestBuild) { 39 } else { 18 })
+    if ($inventoryArray.Count -ne $expectedActiveCount -or $acceptedInventoryArray.Count -ne $expectedInventoryRows) {
         throw 'The extracted payload or accepted compiled inventory has an unexpected row count.'
     }
     $manifestStableEntry = $manifest.files | Where-Object { $_.destination -eq 'SDIR.exe' } | Select-Object -First 1
@@ -829,6 +872,10 @@ try {
         $entry = $acceptedInventoryArray[$index]
         [void]$payloadInitializeLines.Add(
             ("  AcceptedInventoryIds[{0}] := '{1}';" -f $index, [string]$entry.InventoryId))
+        if ($entry.Contains('Version')) {
+            [void]$payloadInitializeLines.Add(
+                ("  AcceptedInventoryVersions[{0}] := '{1}';" -f $index, [string]$entry.Version))
+        }
         [void]$payloadInitializeLines.Add(
             ("  AcceptedInventoryPaths[{0}] := '{1}';" -f $index, [string]$entry.Destination))
         [void]$payloadInitializeLines.Add(

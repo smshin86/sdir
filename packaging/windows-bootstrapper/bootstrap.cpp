@@ -158,7 +158,7 @@ ServiceState serviceState(const std::wstring& sid) {
        registryNumber(imageKey,L"Type")!=SERVICE_WIN32_OWN_PROCESS) return ServiceState::conflict;
     const auto hash=fileHash(image);
     if(hash==SERVICE_IMAGE_SHA)return ServiceState::current;
-    if(!hash.empty()&&hash==PRIOR_SERVICE_SHA&&status.dwCurrentState==SERVICE_STOPPED)return ServiceState::prior;
+    if(!hash.empty()&&(hash==PRIOR_SERVICE_SHA||hash==ADDITIONAL_PRIOR_SERVICE_SHA)&&status.dwCurrentState==SERVICE_STOPPED)return ServiceState::prior;
     return ServiceState::conflict;
 }
 

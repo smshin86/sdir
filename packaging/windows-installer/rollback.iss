@@ -38,6 +38,8 @@ const
   WaitAbandoned = $80;
   WaitTimeout = $102;
   ErrorFileNotFound = 2;
+  ErrorSharingViolation = 32;
+  ErrorLockViolation = 33;
   ErrorMoreData = 234;
   ErrorNoMoreItems = 259;
   KeyQueryValue = $1;
@@ -88,6 +90,7 @@ var
   RegistryValueData: TRegistryStringArray;
   PayloadPaths, PayloadHashes: TArrayOfString;
   AcceptedInventoryIds, AcceptedInventoryPaths, AcceptedInventoryHashes: TArrayOfString;
+  AcceptedInventoryVersions: TArrayOfString;
   PayloadBytes, AcceptedInventoryBytes: TInt64Array;
   ReceiptPayloadSeen: TReceiptSeenArray;
   ReceiptPayloadHashes: TArrayOfString;
@@ -190,6 +193,7 @@ begin
   SetArrayLength(PayloadHashes, PayloadCount);
   SetArrayLength(PayloadBytes, PayloadCount);
   SetArrayLength(AcceptedInventoryIds, InventoryRowCount);
+  SetArrayLength(AcceptedInventoryVersions, InventoryRowCount);
   SetArrayLength(AcceptedInventoryPaths, InventoryRowCount);
   SetArrayLength(AcceptedInventoryHashes, InventoryRowCount);
   SetArrayLength(AcceptedInventoryBytes, InventoryRowCount);
@@ -433,6 +437,17 @@ begin
   for Index := 0 to InventoryRowCount - 1 do
     if AcceptedInventoryIds[Index] = InventoryId then
       Inc(Result);
+end;
+
+function PreviousInventoryVersionMatches(const InventoryId, DisplayVersion: String): Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  Index := InventoryRowIndex(InventoryId, 'SDIR.exe');
+  if Index >= 0 then
+    Result := (AcceptedInventoryVersions[Index] <> '') and
+      (AcceptedInventoryVersions[Index] = DisplayVersion);
 end;
 
 function AcceptedPathIndex(const RelativePath: String): Integer;
@@ -698,7 +713,11 @@ begin
      (SetupVersion <> '6.7.4') or
      (UninstallString <> ExpectedUninstall) or
      (QuietUninstallString <> ExpectedQuiet) or
-     (DisplayName <> AppNameText) or (DisplayVersion <> '0.1') then begin
+     (DisplayName <> AppNameText) or
+     ((DisplayVersion <> AppVersionText) and
+       (IsUninstaller or ((not PreviousInventoryVersionMatches(ReceiptInventoryId, DisplayVersion)) and
+         (DisplayVersion <> '0.1') and (DisplayVersion <> '0.2') and
+         (DisplayVersion <> '0.3') and (DisplayVersion <> '0.4') and (DisplayVersion <> '0.5') and (DisplayVersion <> '0.6.0')))) then begin
     Reason := 'The native uninstall registration does not match the fixed root, identity, or Inno 6.7.4 commands.';
     Exit;
   end;
@@ -1140,14 +1159,83 @@ begin
   CloseHandle(Snapshot);
 end;
 
-function TryExclusiveProbe(const Path: String): Boolean;
+function FindTopLevelWindow(Parent, After, ClassName, Caption: Integer): Integer;
+  external 'FindWindowExW@user32.dll stdcall';
+function WindowProcessId(Window: Integer; var ProcessId: Cardinal): Cardinal;
+  external 'GetWindowThreadProcessId@user32.dll stdcall';
+function WindowCaption(Window: Integer; Text: String; Capacity: Integer): Integer;
+  external 'GetWindowTextW@user32.dll stdcall';
+function PostWindowMessage(Window: Integer; Message: Cardinal; WParam, LParam: Integer): Boolean;
+  external 'PostMessageW@user32.dll stdcall';
+
+procedure RequestInstalledWindowClose(const Root: String);
+var
+  Window, Process: Integer;
+  Pid, VerifiedPid, Capacity: Cardinal;
+  Caption, Image, Expected: String;
+begin
+  Expected := NormalizeWindowsPath(AddBackslash(Root) + 'SDIR.exe');
+  Window := 0;
+  repeat
+    Window := FindTopLevelWindow(0, Window, 0, 0);
+    if Window = 0 then Exit;
+    SetLength(Caption, 256);
+    if WindowCaption(Window, Caption, 256) > 5 then begin
+      if Copy(Caption, 1, 5) = 'SDIR ' then begin
+        Pid := 0;
+        if WindowProcessId(Window, Pid) <> 0 then begin
+          Process := OpenProcess(ProcessQueryLimitedInformation, False, Pid);
+          if Process <> 0 then begin
+            SetLength(Image, 32767);
+            Capacity := 32767;
+            if QueryFullProcessImageNameW(Process, 0, Image, Capacity) then begin
+              SetLength(Image, Capacity);
+              if CompareText(NormalizeWindowsPath(Image), Expected) = 0 then begin
+                VerifiedPid := 0;
+                if (WindowProcessId(Window, VerifiedPid) <> 0) and
+                   (VerifiedPid = Pid) and PostWindowMessage(Window, $0010, 0, 0) then
+                  Log('SDIR_UPGRADE_CLOSE_REQUESTED: ' + IntToStr(Pid));
+              end;
+            end;
+            CloseHandle(Process);
+          end;
+        end;
+      end;
+    end;
+  until False;
+end;
+
+function CloseInstalledAppForUpgrade(const Root: String; var Reason: String): Boolean;
+var
+  Attempt: Integer;
+begin
+  Result := not IsInstalledImageRunning(Root, Reason);
+  if Result then Exit;
+  if Reason <> 'SDIR.exe or its worker is still running.' then Exit;
+
+  RequestInstalledWindowClose(Root);
+  for Attempt := 1 to 120 do begin
+    Sleep(100);
+    if not IsInstalledImageRunning(Root, Reason) then begin
+      Log('SDIR_UPGRADE_APP_EXIT_CONFIRMED');
+      Result := True;
+      Exit;
+    end;
+  end;
+
+  Reason := 'SDIR 또는 파일 작업이 아직 실행 중입니다. 작업이 끝난 뒤 트레이 메뉴에서 SDIR을 종료하고 다시 시도해 주세요.';
+end;
+
+function TryExclusiveProbe(const Path: String; var ErrorCode: Integer): Boolean;
 var
   Handle: Integer;
 begin
   Result := True;
+  ErrorCode := 0;
   if not FileExists(Path) then Exit;
   Handle := CreateFileW(Path, GenericRead, 0, 0, OpenExisting, 0, 0);
   if Handle = InvalidHandleValue then begin
+    ErrorCode := DLLGetLastError;
     Result := False;
     Exit;
   end;
@@ -1169,13 +1257,15 @@ begin
   CloseHandle(Handle);
 end;
 
-function ProbeExternalLocks(const Root: String; var Reason: String): Boolean;
+function ProbeExternalLocks(const Root: String; var Reason: String;
+  var AppLockError: Integer): Boolean;
 var
-  Index: Integer;
+  Index, ErrorCode: Integer;
   Path: String;
 begin
   Result := False;
   Reason := '';
+  AppLockError := 0;
   if not DirExists(Root) then begin
     Result := True;
     Exit;
@@ -1184,22 +1274,24 @@ begin
   for Index := 0 to InventoryRowCount - 1 do begin
     if AcceptedPathIndex(AcceptedInventoryPaths[Index]) = Index then begin
       Path := OwnedFilePath(Root, AcceptedInventoryPaths[Index]);
-      if not TryExclusiveProbe(Path) then begin
+      if not TryExclusiveProbe(Path, ErrorCode) then begin
+        if CompareText(AcceptedInventoryPaths[Index], 'SDIR.exe') = 0 then
+          AppLockError := ErrorCode;
         Reason := 'An accepted owned program file is locked by another process: ' +
           AcceptedInventoryPaths[Index];
         Exit;
       end;
     end;
   end;
-  if not TryExclusiveProbe(ReceiptPath(Root)) then begin
+  if not TryExclusiveProbe(ReceiptPath(Root), ErrorCode) then begin
     Reason := 'The SDIR install receipt is locked by another process.';
     Exit;
   end;
-  if not TryExclusiveProbe(StartMenuShortcutPath) then begin
+  if not TryExclusiveProbe(StartMenuShortcutPath, ErrorCode) then begin
     Reason := 'The SDIR Start Menu shortcut is locked by another process.';
     Exit;
   end;
-  if not TryExclusiveProbe(DesktopShortcutPath) then begin
+  if not TryExclusiveProbe(DesktopShortcutPath, ErrorCode) then begin
     Reason := 'The SDIR desktop shortcut is locked by another process.';
     Exit;
   end;
@@ -1215,8 +1307,8 @@ begin
       Exit;
     end;
   end else begin
-    if not TryExclusiveProbe(AddBackslash(Root) + 'unins000.exe') or
-       not TryExclusiveProbe(AddBackslash(Root) + 'unins000.dat') then begin
+    if not TryExclusiveProbe(AddBackslash(Root) + 'unins000.exe', ErrorCode) or
+       not TryExclusiveProbe(AddBackslash(Root) + 'unins000.dat', ErrorCode) then begin
       Reason := 'Native uninstall metadata is locked by another process.';
       Exit;
     end;
@@ -1630,11 +1722,19 @@ end;
 function CapturePreInstallState(const Root: String; var Reason: String): Boolean;
 var
   ProgramsPath, UserProgramsPath, StartMenuPath, DesktopPath: String;
+  Attempt, AppLockError: Integer;
 begin
   Result := False;
   Reason := '';
-  if not ValidateRootAndOwnership(Root, Reason) then Exit;
-  if not ProbeExternalLocks(Root, Reason) then Exit;
+  for Attempt := 0 to 10 do begin
+    if not ValidateRootAndOwnership(Root, Reason) then Exit;
+    if ProbeExternalLocks(Root, Reason, AppLockError) then Break;
+    if (AppLockError <> ErrorSharingViolation) and (AppLockError <> ErrorLockViolation) then Exit;
+    if Attempt = 0 then
+      Log('SDIR_SNAPSHOT_APP_LOCK_RETRY: ' + IntToStr(AppLockError));
+    if Attempt = 10 then Exit;
+    Sleep(100);
+  end;
   ProgramsPath := ExtractFileDir(Root);
   StartMenuPath := StartMenuDirectory;
   UserProgramsPath := ExtractFileDir(StartMenuPath);

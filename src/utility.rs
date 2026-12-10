@@ -7,6 +7,7 @@ mod network;
 mod shortcuts;
 use serde::{Deserialize, Serialize};
 pub const SDIR_MENU_SELECTED: u32 = 1;
+pub const SDIR_MENU_NEW_FOLDER: u32 = 2;
 pub const SDIR_DRAG_CANCELLED: u32 = 0;
 pub const SDIR_DRAG_EXTERNAL_HANDOFF: u32 = 1;
 pub const SDIR_DRAG_VERIFIED_MOVE: u32 = 2;

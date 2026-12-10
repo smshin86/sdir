@@ -1,0 +1,389 @@
+{
+  "schemaVersion": 1,
+  "inventories": [
+    {
+      "id": "production-95d0d4a0e353da96-v1",
+      "version": "0.6.0",
+      "files": [
+        {
+          "destination": "README-portable-reference.md",
+          "bytes": 24201,
+          "sha256": "053f986e9378a806e0ac84ac18043ab064b3a76d0011bb259699c0cb84aa03f4"
+        },
+        {
+          "destination": "THIRD_PARTY_NOTICES.md",
+          "bytes": 1675,
+          "sha256": "ccdbe84b58802cf532aa1f8844df19bf0c1cbe6905cdcebd6aff395df9f7fc63"
+        },
+        {
+          "destination": "THIRD_PARTY_LICENSES.txt",
+          "bytes": 2612238,
+          "sha256": "b5f0b9d6723249b08d9d0c4798a77e14762dec8c37115b7e853e0ad7f961affc"
+        },
+        {
+          "destination": "Cargo.lock",
+          "bytes": 139551,
+          "sha256": "87fff9a22d87f90b7a9d09a52d108fb1caeec1a36aea254f5119832e83fb6bd3"
+        },
+        {
+          "destination": "check-runtime.ps1",
+          "bytes": 1194,
+          "sha256": "50c8ea83a2edcce2e81a945ffd9723368e03cad12a8e703b6bf435bd164030a0"
+        },
+        {
+          "destination": "Start-SDIR.cmd",
+          "bytes": 141,
+          "sha256": "3098fd93692a71ccf2023b86e9170bdebc518bcaca1aacc8308b957a80c0414a"
+        },
+        {
+          "destination": "docs/user-journeys.md",
+          "bytes": 25634,
+          "sha256": "a94ecc05edf86878c67f3552dcf593884aa0555eca0228956f9695a2ea3cc4a1"
+        },
+        {
+          "destination": "docs/verification.md",
+          "bytes": 51086,
+          "sha256": "63bb15ddec3e2eda16af42f1edac9d2e6e748e84f09dd1a3f842ef8ace378a29"
+        },
+        {
+          "destination": "docs/reference-features.md",
+          "bytes": 4325,
+          "sha256": "ef32f3d5872227397ab2e37ca22a1cbcc800f891a533203a7ecda1e6e547e62d"
+        },
+        {
+          "destination": "docs/distribution-portable-reference.md",
+          "bytes": 2706,
+          "sha256": "f269aa65fd39f1d0e0da8b9a02c552acfa17c429d88cc8aafbeef9466d68fb63"
+        },
+        {
+          "destination": "docs/shortcuts.md",
+          "bytes": 2909,
+          "sha256": "5f390ec19837bc0e33f44a52d22a48219fda959c14c2590646c228ffc9a924f1"
+        },
+        {
+          "destination": "docs/remaining-features.md",
+          "bytes": 3335,
+          "sha256": "abf733ac81732ea8299e35f097f793202b6d2d65b5ef1d3572fbc07fc48a1313"
+        },
+        {
+          "destination": "docs/test-summary.md",
+          "bytes": 5124,
+          "sha256": "67d8ffa2be2ff6e9541989e9dad9067208bf99daf357e2f5b979b7e32dd52e49"
+        },
+        {
+          "destination": "docs/performance-improvement.md",
+          "bytes": 3811,
+          "sha256": "c4b36975f2e6f06bd278e7b1190b24eba8f88840b543b6780dd9621103e5c21b"
+        },
+        {
+          "destination": "docs/performance-comparison.md",
+          "bytes": 8758,
+          "sha256": "e5e196c1116526a01f8afe261e43dc4344185805e05b7b9733f0acf0acd055ba"
+        },
+        {
+          "destination": "docs/development-storage.md",
+          "bytes": 1967,
+          "sha256": "b938c69c9c7b57262af71102634fa6f501c8a7365c43428e7da3bdef564a7eae"
+        },
+        {
+          "destination": "docs/everything-analysis.md",
+          "bytes": 4993,
+          "sha256": "01dc312ee8d444352272bbda5c0d3a404928d7b5efd59a101c7e62c98fb6e808"
+        },
+        {
+          "destination": "SDIR.exe",
+          "bytes": 13971968,
+          "sha256": "95d0d4a0e353da96b459a7e01a5a21e4cee3264c3d481905e11dd9b7da26de00"
+        }
+      ]
+    },
+    {
+      "id": "production-84cd9ef01341a2aa-v1",
+      "version": "0.6.1",
+      "files": [
+        {
+          "destination": "README-portable-reference.md",
+          "bytes": 24201,
+          "sha256": "053f986e9378a806e0ac84ac18043ab064b3a76d0011bb259699c0cb84aa03f4"
+        },
+        {
+          "destination": "THIRD_PARTY_NOTICES.md",
+          "bytes": 1675,
+          "sha256": "ccdbe84b58802cf532aa1f8844df19bf0c1cbe6905cdcebd6aff395df9f7fc63"
+        },
+        {
+          "destination": "THIRD_PARTY_LICENSES.txt",
+          "bytes": 2612238,
+          "sha256": "b5f0b9d6723249b08d9d0c4798a77e14762dec8c37115b7e853e0ad7f961affc"
+        },
+        {
+          "destination": "Cargo.lock",
+          "bytes": 139551,
+          "sha256": "a6ccb84418097946833c776b3cd3f08bb932cc1311b0788adae2cfebb4c89e99"
+        },
+        {
+          "destination": "check-runtime.ps1",
+          "bytes": 1194,
+          "sha256": "50c8ea83a2edcce2e81a945ffd9723368e03cad12a8e703b6bf435bd164030a0"
+        },
+        {
+          "destination": "Start-SDIR.cmd",
+          "bytes": 141,
+          "sha256": "3098fd93692a71ccf2023b86e9170bdebc518bcaca1aacc8308b957a80c0414a"
+        },
+        {
+          "destination": "docs/user-journeys.md",
+          "bytes": 25634,
+          "sha256": "a94ecc05edf86878c67f3552dcf593884aa0555eca0228956f9695a2ea3cc4a1"
+        },
+        {
+          "destination": "docs/verification.md",
+          "bytes": 51086,
+          "sha256": "63bb15ddec3e2eda16af42f1edac9d2e6e748e84f09dd1a3f842ef8ace378a29"
+        },
+        {
+          "destination": "docs/reference-features.md",
+          "bytes": 4325,
+          "sha256": "ef32f3d5872227397ab2e37ca22a1cbcc800f891a533203a7ecda1e6e547e62d"
+        },
+        {
+          "destination": "docs/distribution-portable-reference.md",
+          "bytes": 2706,
+          "sha256": "f269aa65fd39f1d0e0da8b9a02c552acfa17c429d88cc8aafbeef9466d68fb63"
+        },
+        {
+          "destination": "docs/shortcuts.md",
+          "bytes": 2909,
+          "sha256": "5f390ec19837bc0e33f44a52d22a48219fda959c14c2590646c228ffc9a924f1"
+        },
+        {
+          "destination": "docs/remaining-features.md",
+          "bytes": 3335,
+          "sha256": "abf733ac81732ea8299e35f097f793202b6d2d65b5ef1d3572fbc07fc48a1313"
+        },
+        {
+          "destination": "docs/test-summary.md",
+          "bytes": 5124,
+          "sha256": "67d8ffa2be2ff6e9541989e9dad9067208bf99daf357e2f5b979b7e32dd52e49"
+        },
+        {
+          "destination": "docs/performance-improvement.md",
+          "bytes": 3811,
+          "sha256": "c4b36975f2e6f06bd278e7b1190b24eba8f88840b543b6780dd9621103e5c21b"
+        },
+        {
+          "destination": "docs/performance-comparison.md",
+          "bytes": 8758,
+          "sha256": "e5e196c1116526a01f8afe261e43dc4344185805e05b7b9733f0acf0acd055ba"
+        },
+        {
+          "destination": "docs/development-storage.md",
+          "bytes": 1967,
+          "sha256": "b938c69c9c7b57262af71102634fa6f501c8a7365c43428e7da3bdef564a7eae"
+        },
+        {
+          "destination": "docs/everything-analysis.md",
+          "bytes": 4993,
+          "sha256": "01dc312ee8d444352272bbda5c0d3a404928d7b5efd59a101c7e62c98fb6e808"
+        },
+        {
+          "destination": "SDIR.exe",
+          "bytes": 13972480,
+          "sha256": "84cd9ef01341a2aab8f545822f702f0fca21da2262ef0aa0927d2e6c5313b6f5"
+        }
+      ]
+    },
+    {
+      "id": "production-e13b4d3527dd9a6e-v1",
+      "version": "0.6.2",
+      "files": [
+        {
+          "destination": "README-portable-reference.md",
+          "bytes": 25087,
+          "sha256": "63773201e23386adbeb7efba70ea0f302dc20659702e22af19900d369e27209b"
+        },
+        {
+          "destination": "THIRD_PARTY_NOTICES.md",
+          "bytes": 1675,
+          "sha256": "ccdbe84b58802cf532aa1f8844df19bf0c1cbe6905cdcebd6aff395df9f7fc63"
+        },
+        {
+          "destination": "THIRD_PARTY_LICENSES.txt",
+          "bytes": 2612238,
+          "sha256": "b5f0b9d6723249b08d9d0c4798a77e14762dec8c37115b7e853e0ad7f961affc"
+        },
+        {
+          "destination": "Cargo.lock",
+          "bytes": 141730,
+          "sha256": "6ffc3fbe87ca7d5303db06d383a2e34cfcfc12013e28d8d95f33f2ee265945a1"
+        },
+        {
+          "destination": "check-runtime.ps1",
+          "bytes": 1194,
+          "sha256": "50c8ea83a2edcce2e81a945ffd9723368e03cad12a8e703b6bf435bd164030a0"
+        },
+        {
+          "destination": "Start-SDIR.cmd",
+          "bytes": 141,
+          "sha256": "3098fd93692a71ccf2023b86e9170bdebc518bcaca1aacc8308b957a80c0414a"
+        },
+        {
+          "destination": "docs/user-journeys.md",
+          "bytes": 25634,
+          "sha256": "a94ecc05edf86878c67f3552dcf593884aa0555eca0228956f9695a2ea3cc4a1"
+        },
+        {
+          "destination": "docs/verification.md",
+          "bytes": 51086,
+          "sha256": "63bb15ddec3e2eda16af42f1edac9d2e6e748e84f09dd1a3f842ef8ace378a29"
+        },
+        {
+          "destination": "docs/reference-features.md",
+          "bytes": 4325,
+          "sha256": "ef32f3d5872227397ab2e37ca22a1cbcc800f891a533203a7ecda1e6e547e62d"
+        },
+        {
+          "destination": "docs/distribution-portable-reference.md",
+          "bytes": 2706,
+          "sha256": "f269aa65fd39f1d0e0da8b9a02c552acfa17c429d88cc8aafbeef9466d68fb63"
+        },
+        {
+          "destination": "docs/shortcuts.md",
+          "bytes": 2909,
+          "sha256": "5f390ec19837bc0e33f44a52d22a48219fda959c14c2590646c228ffc9a924f1"
+        },
+        {
+          "destination": "docs/remaining-features.md",
+          "bytes": 3335,
+          "sha256": "abf733ac81732ea8299e35f097f793202b6d2d65b5ef1d3572fbc07fc48a1313"
+        },
+        {
+          "destination": "docs/test-summary.md",
+          "bytes": 5124,
+          "sha256": "67d8ffa2be2ff6e9541989e9dad9067208bf99daf357e2f5b979b7e32dd52e49"
+        },
+        {
+          "destination": "docs/performance-improvement.md",
+          "bytes": 3811,
+          "sha256": "c4b36975f2e6f06bd278e7b1190b24eba8f88840b543b6780dd9621103e5c21b"
+        },
+        {
+          "destination": "docs/performance-comparison.md",
+          "bytes": 8758,
+          "sha256": "e5e196c1116526a01f8afe261e43dc4344185805e05b7b9733f0acf0acd055ba"
+        },
+        {
+          "destination": "docs/development-storage.md",
+          "bytes": 1967,
+          "sha256": "b938c69c9c7b57262af71102634fa6f501c8a7365c43428e7da3bdef564a7eae"
+        },
+        {
+          "destination": "docs/everything-analysis.md",
+          "bytes": 4993,
+          "sha256": "01dc312ee8d444352272bbda5c0d3a404928d7b5efd59a101c7e62c98fb6e808"
+        },
+        {
+          "destination": "SDIR.exe",
+          "bytes": 13998592,
+          "sha256": "e13b4d3527dd9a6ec9acf182e8a8edb174ad6234f3a64289178b8f49310154a3"
+        }
+      ]
+    },
+    {
+      "id": "production-9151a1b3b38555d9-v1",
+      "version": "0.6.3",
+      "files": [
+        {
+          "destination": "README-portable-reference.md",
+          "bytes": 25087,
+          "sha256": "63773201e23386adbeb7efba70ea0f302dc20659702e22af19900d369e27209b"
+        },
+        {
+          "destination": "THIRD_PARTY_NOTICES.md",
+          "bytes": 1675,
+          "sha256": "ccdbe84b58802cf532aa1f8844df19bf0c1cbe6905cdcebd6aff395df9f7fc63"
+        },
+        {
+          "destination": "THIRD_PARTY_LICENSES.txt",
+          "bytes": 2612238,
+          "sha256": "b5f0b9d6723249b08d9d0c4798a77e14762dec8c37115b7e853e0ad7f961affc"
+        },
+        {
+          "destination": "Cargo.lock",
+          "bytes": 141730,
+          "sha256": "04e3af9eacd1606b9c676f927cd57a031c733c0d4dd2830d0cb4f840500ab5e5"
+        },
+        {
+          "destination": "check-runtime.ps1",
+          "bytes": 1194,
+          "sha256": "50c8ea83a2edcce2e81a945ffd9723368e03cad12a8e703b6bf435bd164030a0"
+        },
+        {
+          "destination": "Start-SDIR.cmd",
+          "bytes": 141,
+          "sha256": "3098fd93692a71ccf2023b86e9170bdebc518bcaca1aacc8308b957a80c0414a"
+        },
+        {
+          "destination": "docs/user-journeys.md",
+          "bytes": 25634,
+          "sha256": "a94ecc05edf86878c67f3552dcf593884aa0555eca0228956f9695a2ea3cc4a1"
+        },
+        {
+          "destination": "docs/verification.md",
+          "bytes": 51086,
+          "sha256": "63bb15ddec3e2eda16af42f1edac9d2e6e748e84f09dd1a3f842ef8ace378a29"
+        },
+        {
+          "destination": "docs/reference-features.md",
+          "bytes": 4325,
+          "sha256": "ef32f3d5872227397ab2e37ca22a1cbcc800f891a533203a7ecda1e6e547e62d"
+        },
+        {
+          "destination": "docs/distribution-portable-reference.md",
+          "bytes": 2706,
+          "sha256": "f269aa65fd39f1d0e0da8b9a02c552acfa17c429d88cc8aafbeef9466d68fb63"
+        },
+        {
+          "destination": "docs/shortcuts.md",
+          "bytes": 2909,
+          "sha256": "5f390ec19837bc0e33f44a52d22a48219fda959c14c2590646c228ffc9a924f1"
+        },
+        {
+          "destination": "docs/remaining-features.md",
+          "bytes": 3335,
+          "sha256": "abf733ac81732ea8299e35f097f793202b6d2d65b5ef1d3572fbc07fc48a1313"
+        },
+        {
+          "destination": "docs/test-summary.md",
+          "bytes": 5124,
+          "sha256": "67d8ffa2be2ff6e9541989e9dad9067208bf99daf357e2f5b979b7e32dd52e49"
+        },
+        {
+          "destination": "docs/performance-improvement.md",
+          "bytes": 3811,
+          "sha256": "c4b36975f2e6f06bd278e7b1190b24eba8f88840b543b6780dd9621103e5c21b"
+        },
+        {
+          "destination": "docs/performance-comparison.md",
+          "bytes": 8758,
+          "sha256": "e5e196c1116526a01f8afe261e43dc4344185805e05b7b9733f0acf0acd055ba"
+        },
+        {
+          "destination": "docs/development-storage.md",
+          "bytes": 1967,
+          "sha256": "b938c69c9c7b57262af71102634fa6f501c8a7365c43428e7da3bdef564a7eae"
+        },
+        {
+          "destination": "docs/everything-analysis.md",
+          "bytes": 4993,
+          "sha256": "01dc312ee8d444352272bbda5c0d3a404928d7b5efd59a101c7e62c98fb6e808"
+        },
+        {
+          "destination": "SDIR.exe",
+          "bytes": 14036992,
+          "sha256": "9151a1b3b38555d92eae2e6cc4e73ed1760d0f60d538ef0e9ccd566560927cd6"
+        }
+      ]
+    }
+  ]
+}

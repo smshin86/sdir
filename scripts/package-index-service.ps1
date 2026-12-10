@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$ServiceExecutable,
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
-    [string]$PreviousServiceExecutable
+    [string]$PreviousServiceExecutable,
+    [string]$AdditionalPreviousServiceExecutable
 )
 $ErrorActionPreference='Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -32,6 +33,15 @@ if ($PreviousServiceExecutable) {
     if ($prior -ceq $expected) { throw 'Previous service upgrade payload must differ from the current service binary.' }
     $defines+=('/DPriorServiceSha256='+$prior)
 }
+$additionalPrior=''
+$additionalPath=''
+if ($AdditionalPreviousServiceExecutable) {
+    $additionalPath=(Resolve-Path -LiteralPath $AdditionalPreviousServiceExecutable).Path
+    if ((Split-Path $additionalPath -Leaf) -ine 'SDIRIndexService.exe') { throw 'Use a verified previous SDIRIndexService.exe release.' }
+    $additionalPrior=(Get-FileHash -LiteralPath $additionalPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($additionalPrior -ceq $expected -or $additionalPrior -ceq $prior) { throw 'Previous service payloads must be distinct.' }
+    $defines+=('/DAdditionalPriorServiceSha256='+$additionalPrior)
+}
 $ErrorActionPreference='Continue'
 & $compiler @defines ('/O'+$destination) $iss
 $code = $LASTEXITCODE
@@ -41,7 +51,9 @@ if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'The compiler r
 $after = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($after -cne $expected) { throw 'The service executable changed during packaging.' }
 if ($priorPath -and ((Get-FileHash -LiteralPath $priorPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $prior)) { throw 'The prior release changed during packaging.' }
+if ($additionalPath -and ((Get-FileHash -LiteralPath $additionalPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $additionalPrior)) { throw 'The additional prior release changed during packaging.' }
 @{
+    additionalPriorServiceSha256=$additionalPrior
     priorServiceSha256=$prior
     setupSha256=(Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
     serviceSha256=$expected

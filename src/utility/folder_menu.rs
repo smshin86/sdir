@@ -13,7 +13,7 @@ use windows::{
             },
             Shell::{
                 CMF_NORMAL, CMIC_MASK_PTINVOKE, CMINVOKECOMMANDINFO, CMINVOKECOMMANDINFOEX,
-                Common::ITEMIDLIST, IContextMenu, IContextMenu2, IContextMenu3, ILFree,
+                Common::ITEMIDLIST, GCS_VERBW, IContextMenu, IContextMenu2, IContextMenu3, ILFree,
                 SEE_MASK_NOASYNC, SEE_MASK_UNICODE, SHGetDesktopFolder, SHParseDisplayName,
             },
             WindowsAndMessaging::{
@@ -26,7 +26,7 @@ use windows::{
             },
         },
     },
-    core::{Error, Interface, PCSTR, PCWSTR, PWSTR, w},
+    core::{Error, Interface, PCSTR, PCWSTR, PSTR, PWSTR, w},
 };
 type AppResult<T> = Result<T, String>;
 const COMMAND_FIRST: u32 = 1;
@@ -378,6 +378,25 @@ pub(super) fn run(
     };
     if command_offset >= command_count {
         return Ok(None);
+    }
+    if children.is_empty() {
+        let mut verb = [0u16; 64];
+        if unsafe {
+            context.GetCommandString(
+                command_offset as usize,
+                GCS_VERBW,
+                None,
+                PSTR(verb.as_mut_ptr().cast()),
+                verb.len() as u32,
+            )
+        }
+        .is_ok()
+            && verb.split(|&unit| unit == 0).next().is_some_and(|name| {
+                String::from_utf16_lossy(name).eq_ignore_ascii_case("NewFolder")
+            })
+        {
+            return Ok(Some(super::SDIR_MENU_NEW_FOLDER));
+        }
     }
     let mut invoke = CMINVOKECOMMANDINFOEX::default();
     invoke.cbSize = size_of::<CMINVOKECOMMANDINFOEX>() as u32;

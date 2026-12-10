@@ -3,8 +3,9 @@ param(
     [Parameter(Mandatory=$true)][string]$AppSetup,
     [Parameter(Mandatory=$true)][string]$ServiceSetup,
     [Parameter(Mandatory=$true)][string]$ServiceExecutable,
-    [Parameter(Mandatory=$true)][string]$OutputPath,
-    [string]$PreviousServiceExecutable
+    [string]$OutputPath,
+    [string]$PreviousServiceExecutable,
+    [string]$AdditionalPreviousServiceExecutable
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -25,6 +26,17 @@ if ($appHash -cne $appReceipt.setupSha256 -or $serviceHash -cne $serviceReceipt.
 $priorHash=''
 if ($PreviousServiceExecutable) { $priorHash=Hash (Full $PreviousServiceExecutable) }
 if ($priorHash -cne $serviceReceipt.priorServiceSha256) { throw 'The embedded service installer and combined installer must pin the same previous release.' }
+$additionalPriorHash=''
+if ($AdditionalPreviousServiceExecutable) { $additionalPriorHash=Hash (Full $AdditionalPreviousServiceExecutable) }
+$additionalReceipt=$serviceReceipt.PSObject.Properties['additionalPriorServiceSha256']
+$additionalExpected=if ($additionalReceipt) { [string]$additionalReceipt.Value } else { '' }
+if ($additionalPriorHash -cne $additionalExpected) { throw 'The embedded service installer and combined installer must pin the same additional prior release.' }
+if (-not $OutputPath) {
+    $cargoManifest=Get-Content -LiteralPath (Join-Path $repo 'Cargo.toml') -Raw
+    $version=[regex]::Match($cargoManifest,'(?m)^version\s*=\s*"(?<version>[0-9]+\.[0-9]+\.[0-9]+)"\s*$')
+    if (-not $version.Success) { throw 'Cargo.toml is missing a numeric release version.' }
+    $OutputPath=Join-Path (Join-Path $repo 'dist') ('SDIR-windows-x64-setup-'+$version.Groups['version'].Value+'.exe')
+}
 $output=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 if ((Test-Path -LiteralPath $output) -or (Test-Path -LiteralPath ($output+'.build.json'))) {throw 'The combined installer output already exists.'}
 $stage=Join-Path (Split-Path -Parent $output) ('combined-compiler-'+[Guid]::NewGuid().ToString('N'))
@@ -45,7 +57,7 @@ $header=@(
  'constexpr int APP_PAYLOAD_ID=101, SERVICE_PAYLOAD_ID=102;',
  ('constexpr DWORD APP_SETUP_BYTES={0}, SERVICE_SETUP_BYTES={1};' -f $appBytes,$serviceBytes),
  ('constexpr wchar_t APP_SETUP_SHA[]=L"{0}", SERVICE_SETUP_SHA[]=L"{1}";' -f $appHash,$serviceHash),
- ('constexpr wchar_t SERVICE_IMAGE_SHA[]=L"{0}", PRIOR_SERVICE_SHA[]=L"{1}";' -f $imageHash,$priorHash)
+ ('constexpr wchar_t SERVICE_IMAGE_SHA[]=L"{0}", PRIOR_SERVICE_SHA[]=L"{1}", ADDITIONAL_PRIOR_SERVICE_SHA[]=L"{2}";' -f $imageHash,$priorHash,$additionalPriorHash)
 ) -join "`r`n"
 [IO.File]::WriteAllText((Join-Path $stage 'payload.h'),$header,$utf8)
 [IO.File]::WriteAllLines((Join-Path $stage 'payload.rc'),@('101 RCDATA "AppPayload.exe"','102 RCDATA "ServicePayload.exe"'),$utf8)
@@ -94,6 +106,7 @@ try {
         embeddedServiceSetupSha256=$serviceHash
         serviceSha256=$imageHash
         priorServiceSha256=$priorHash
+        additionalPriorServiceSha256=$additionalPriorHash
         signature=(Get-AuthenticodeSignature -LiteralPath $output).Status.ToString()
         testBuild=[bool]$appReceipt.testBuild
         testAppId=$appReceipt.testAppId
