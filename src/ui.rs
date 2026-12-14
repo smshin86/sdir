@@ -34,6 +34,9 @@ mod lifecycle;
 mod lifecycle;
 #[path = "ui/session_close.rs"]
 mod session_close;
+#[cfg(windows)]
+#[path = "ui/updates.rs"]
+mod updates;
 
 const PLATFORM_NAME: &str = if cfg!(windows) { "Windows" } else { "macOS" };
 
@@ -208,6 +211,7 @@ struct AppModel {
     recent_files: Vec<NativePath>,
     folder_visits: Vec<settings::FolderVisit>,
     remember_activity: bool,
+    update_check_enabled: bool,
     visited: [Option<NativePath>; 4],
     show_hidden: bool,
     show_extensions: bool,
@@ -363,6 +367,7 @@ impl AppModel {
             recent_files: s.recent_files.into_iter().take(32).collect(),
             folder_visits: s.folder_visits.into_iter().take(64).collect(),
             remember_activity: s.remember_activity,
+            update_check_enabled: s.update_check_enabled,
             visited: Default::default(),
             show_hidden: s.show_hidden,
             show_extensions: s.show_extensions,
@@ -517,6 +522,7 @@ impl AppModel {
             recent_files: self.recent_files.clone(),
             folder_visits: self.folder_visits.clone(),
             remember_activity: self.remember_activity,
+            update_check_enabled: self.update_check_enabled,
             show_hidden: self.show_hidden,
             show_extensions: self.show_extensions,
             selection_checkboxes: self.selection_checkboxes,
@@ -851,6 +857,9 @@ fn submit_context(
     action: FileAction,
     requested: Option<PasteContext>,
 ) {
+    if model.peek().closing {
+        return;
+    }
     if model.read().job.is_some() {
         model.write().notice = "진행 중인 파일 작업이 끝난 뒤 다시 시도하세요.".into();
         return;
@@ -2598,6 +2607,8 @@ fn app() -> Element {
         }
         AppModel::new(settings)
     });
+    #[cfg(windows)]
+    updates::provide(model, primary);
     use_hook(|| {
         let _ = document::eval(include_str!("editing.js"));
         let _ = document::eval(include_str!("search_focus.js"));
@@ -3825,6 +3836,7 @@ fn app() -> Element {
                     title: "{active_context}",
                     "현재 패널 {active+1} · {selected}개 선택"
                 }
+                {update_notice(model)}
             }
             if folder_search_open { FolderSearchDialog {model} }
             if let Some(disconnect) = network_dialog { NetworkDriveDialog {model,disconnect} }
@@ -4399,6 +4411,20 @@ fn Workspaces(mut model: Signal<AppModel>) -> Element {
     }
 }
 
+fn update_notice(_model: Signal<AppModel>) -> Element {
+    #[cfg(windows)]
+    return rsx! { updates::Notice { model: _model } };
+    #[cfg(not(windows))]
+    rsx! {}
+}
+
+fn update_preferences(_model: Signal<AppModel>) -> Element {
+    #[cfg(windows)]
+    return rsx! { updates::Preferences { model: _model } };
+    #[cfg(not(windows))]
+    rsx! {}
+}
+
 #[component]
 fn Preferences(mut model: Signal<AppModel>) -> Element {
     let bridge = use_context::<Arc<Bridge>>();
@@ -4498,6 +4524,7 @@ fn Preferences(mut model: Signal<AppModel>) -> Element {
                 label{class:"preference-option",span{"항목 선택 체크박스"}input{class:"preferences-selection-checkboxes",r#type:"checkbox",checked:model.read().selection_checkboxes,onchange:move|e:FormEvent|{let mut s=model.write();s.selection_checkboxes=e.checked();s.dirty();}}}
                 label{class:"preference-option",span{"숨김 파일 표시"}input{class:"preferences-hidden",r#type:"checkbox",checked:hidden,onchange:{let b=bridge.clone();move|e:FormEvent|set_hidden(model,&b,e.checked())}}}
             }
+            {update_preferences(model)}
             div{class:"preference-section",h3{"통합 검색"}
                 div{class:"search-index-strip",
                     div{class:"search-index-status",div{class:"index-root",title:"{index_root}","색인 범위: {index_root}"}

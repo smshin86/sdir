@@ -1,6 +1,9 @@
 ﻿[CmdletBinding()]
 param(
     [string]$OutputPath,
+    [string]$CandidateDirectory,
+    [string]$CompilerMetadataPath,
+    [string]$PreviousAppReceipt,
     [switch]$TestBuild,
     [string]$TestRootName,
     [switch]$TestBaseline,
@@ -384,9 +387,16 @@ $manifestPath = Join-Path $installerRoot 'payload.json'
 $readmePath = Join-Path $installerRoot 'README-ko.txt'
 $setupSourcePath = Join-Path $installerRoot 'SDIR.iss'
 $rollbackSourcePath = Join-Path $installerRoot 'rollback.iss'
-$compilerMetadataPath = Join-Path $repoRoot 'docs\task-id\windows-installer\compiler.json'
-$portablePath = Join-Path $repoRoot 'dist\SDIR-windows-x64-portable.zip'
-$stableExePath = Join-Path $repoRoot 'dist\SDIR.exe'
+if (-not $CompilerMetadataPath) { $CompilerMetadataPath = Join-Path $repoRoot 'docs\task-id\windows-installer\compiler.json' }
+$compilerMetadataPath = Resolve-FullPath $CompilerMetadataPath
+$payloadRoot = Join-Path $repoRoot 'dist'
+if ($CandidateDirectory) { $payloadRoot = (Resolve-Path -LiteralPath $CandidateDirectory).Path }
+$portablePath = Join-Path $payloadRoot 'SDIR-windows-x64-portable.zip'
+$stableExePath = Join-Path $payloadRoot 'SDIR.exe'
+$appVersion = '0.6.4'
+function Get-PayloadSource([string]$Source) {
+    Join-Path $payloadRoot ($Source.Substring(5) -replace '/', '\')
+}
 $baselineExePath = Join-Path $repoRoot 'docs\task-id\performance-optimize\baseline\SDIR-baseline.exe'
 $profileMarkerName = '.sdir-installer-test-profile'
 $profileMarkerValue = 'SDIR-INSTALLER-UAT-PROFILE-V1'
@@ -459,8 +469,19 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw ('Payload manifest not found: {0}' -f $manifestPath)
 }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-if ($manifest.schemaVersion -ne 1 -or $manifest.appSha256 -ne $stableAppHash -or
-    $manifest.portableSha256 -ne $stablePortableHash -or $manifest.files.Count -ne 18) {
+if ($CandidateDirectory) {
+    if ($TestBaseline) { throw 'Historical baseline testing uses the pinned legacy payload.' }
+    $cargo = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'Cargo.toml')
+    if ($cargo -notmatch '(?m)^version = "([0-9]+\.[0-9]+\.[0-9]+)"\r?$') { throw 'Cargo.toml must declare a stable application version.' }
+    $appVersion = $Matches[1]
+    $stableAppHash = Get-FileSha256 $stableExePath
+    $stablePortableHash = Get-FileSha256 $portablePath
+    $stableAppBytes = (Get-Item -LiteralPath $stableExePath).Length
+    $productionInventoryId = 'production-' + $stableAppHash.Substring(0, 16) + '-v1'
+    $testStableInventoryId = 'test-' + $stableAppHash.Substring(0, 16) + '-v1'
+}
+if ($manifest.schemaVersion -ne 1 -or (-not $CandidateDirectory -and ($manifest.appSha256 -ne $stableAppHash -or
+    $manifest.portableSha256 -ne $stablePortableHash)) -or $manifest.files.Count -ne 18) {
     throw 'payload.json does not describe the reviewed stable 18-file payload.'
 }
 if ((Get-Item -LiteralPath $stableExePath).Length -ne $stableAppBytes -or
@@ -499,12 +520,16 @@ foreach ($entry in $manifest.files) {
     if ($entry.destination -match '(^|/)portable\.flag$|(^|/)data(/|$)|search-settings\.md') {
         throw ('A private or unsupported path appeared in the payload descriptor: {0}' -f $entry.destination)
     }
-    $sourcePath = Join-Path $repoRoot ($entry.source -replace '/', '\')
+    $sourcePath = Get-PayloadSource $entry.source
     if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
         throw ('Payload source is missing: {0}' -f $entry.source)
     }
     if (-not $TestBaseline -or $entry.destination -ne 'SDIR.exe') {
         $sourceInfo = Get-Item -LiteralPath $sourcePath
+        if ($CandidateDirectory) {
+            $entry.bytes = $sourceInfo.Length
+            $entry.sha256 = Get-FileSha256 $sourcePath
+        }
         if ($sourceInfo.Length -ne [long]$entry.bytes -or
             (Get-FileSha256 $sourcePath) -ne $entry.sha256) {
             throw ('Stable payload source changed: {0}' -f $entry.source)
@@ -591,13 +616,13 @@ try {
     $allSourceHashes['docs/task-id/windows-installer/compiler.json'] = Get-FileSha256 $compilerMetadataPath
     $allSourceHashes['dist/SDIR-windows-x64-portable.zip'] = Get-FileSha256 $portablePath
     foreach ($entry in $manifest.files) {
-        $stableSourcePath = Join-Path $repoRoot ([string]$entry.source -replace '/', '\')
+        $stableSourcePath = Get-PayloadSource ([string]$entry.source)
         $allSourceHashes[[string]$entry.source] = Get-FileSha256 $stableSourcePath
     }
 
     foreach ($entry in $manifest.files) {
         $sourceRelative = $entry.source
-        $sourcePath = Join-Path $repoRoot ($sourceRelative -replace '/', '\')
+        $sourcePath = Get-PayloadSource $sourceRelative
         $selectedPath = $sourcePath
         $expectedHash = [string]$entry.sha256
         if ($TestBaseline -and $entry.destination -eq 'SDIR.exe') {
@@ -743,10 +768,31 @@ try {
     $previousPath = Join-Path $installerRoot 'previous-inventories.json'
     $previous = Get-Content -LiteralPath $previousPath -Raw | ConvertFrom-Json
     if ($previous.schemaVersion -ne 1) { throw 'Unsupported previous installer inventory schema.' }
+    $previousInventories = @($previous.inventories)
+    if ($PreviousAppReceipt) {
+        $priorReceipt = Get-Content -LiteralPath (Resolve-FullPath $PreviousAppReceipt) -Raw | ConvertFrom-Json
+        if ($priorReceipt.artifactKind -notin @('combined-windows-installer','candidate-only') -or
+            $priorReceipt.testBuild -ne $false -or $priorReceipt.appVersion -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or
+            ([version]$priorReceipt.appVersion) -ge ([version]$appVersion) -or
+            $priorReceipt.embeddedAppSha256 -cnotmatch '^[a-f0-9]{64}$') {
+            throw 'Use the build receipt of a verified earlier production installer.'
+        }
+        $priorApp = @($priorReceipt.payloadInventory | Where-Object { $_.destination -ceq 'SDIR.exe' })
+        if ($priorApp.Count -ne 1 -or $priorApp[0].sha256 -cne $priorReceipt.embeddedAppSha256) {
+            throw 'The previous application hash does not match its file listing.'
+        }
+        if (-not ($previousInventories | Where-Object { $_.id -ceq $priorReceipt.activeInventoryId -and $_.version -ceq $priorReceipt.appVersion })) {
+            $previousInventories += @{
+                id = $priorReceipt.activeInventoryId
+                version = $priorReceipt.appVersion
+                files = @($priorReceipt.payloadInventory)
+            }
+        }
+    }
     $knownInventoryIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in $acceptedInventoryRows) { [void]$knownInventoryIds.Add([string]$entry.InventoryId) }
     $previousRowCount = 0
-    foreach ($prior in $previous.inventories) {
+    foreach ($prior in $previousInventories) {
         $priorId = [string]$prior.id
         $priorVersion = [string]$prior.version
         if ($priorId -cnotmatch '^production-[a-f0-9]{16}-v1$' -or
@@ -856,6 +902,7 @@ try {
     [void]$payloadConstantLines.Add(('#define RootNameValue "{0}"' -f $rootName))
     [void]$payloadConstantLines.Add(('#define DefaultDirValue "{0}"' -f $defaultDirectory))
     [void]$payloadConstantLines.Add('#endif')
+    [void]$payloadConstantLines.Add(('#define SdirAppVersion "{0}"' -f $appVersion))
     [System.IO.File]::WriteAllLines((Join-Path $stagePath 'payload-constants.iss'), $payloadConstantLines.ToArray(), [System.Text.Encoding]::ASCII)
 
     $payloadInitializeLines = New-Object System.Collections.Generic.List[string]
@@ -1120,6 +1167,7 @@ try {
         outputPath = $OutputPath
         setupBytes = [long]$setupInfo.Length
         setupSha256 = $setupHash
+        appVersion = $appVersion
         embeddedAppSha256 = [string]$embeddedAppEntry.sha256
         stableAppSha256 = $stableAppHash
         stablePortableSha256Before = $stablePortableHash

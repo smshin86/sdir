@@ -137,11 +137,10 @@ pub fn validate_name(name: &str) -> Result<(), String> {
     {
         return Err("파일 이름에 사용할 수 없는 문자가 있습니다.".into());
     }
-    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
     if ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+        || stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|suffix| matches!(suffix, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
     {
         return Err("Windows 예약 이름은 사용할 수 없습니다.".into());
     }
@@ -249,7 +248,7 @@ mod tests {
         for name in ["", ".", "..", "../escape", "a\0b"] {
             assert!(validate_name(name).is_err(), "{name}");
         }
-        let platform_names = ["a\\b", "CON.txt", "LPT1", "trailing."];
+        let platform_names = ["a\\b", "CON.txt", "CON .txt", "LPT1", "COM¹.txt", "LPT²", "trailing."];
         for name in platform_names {
             assert_eq!(
                 validate_name(name).is_ok(),

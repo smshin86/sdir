@@ -1,8 +1,13 @@
+#if Ver != EncodeVer(6, 7, 4)
+  #error Windows installer requires Inno Setup 6.7.4.
+#endif
 #include "payload-constants.iss"
 
 #define ProductionAppId "SDIR-PerUser-4E7E0A18-79E0-41C0-97C5-65A10A79B3F4"
 #define ProductionAppName "SDIR"
-#define SdirAppVersion "0.6.4"
+#ifndef SdirAppVersion
+  #define SdirAppVersion "0.6.4"
+#endif
 #define ProductionGroupName "SDIR"
 #define ProductionRootName "SDIR"
 #define ProductionDir "{localappdata}\Programs\SDIR"

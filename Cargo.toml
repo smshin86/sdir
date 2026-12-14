@@ -1,6 +1,6 @@
 [package]
 name = "sdir"
-version = "0.6.4"
+version = "0.6.5"
 edition = "2024"
 rust-version = "1.94"
 default-run = "sdir"
@@ -22,6 +22,9 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 crossbeam-channel = "0.5"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+ed25519-dalek = { version = "2.2", default-features = false, features = ["std"] }
+semver = { version = "1", features = ["serde"] }
+sha2 = "0.10"
 goz-core = { git = "https://github.com/mustafaahci/goz", rev = "78ca353b8c0b227e47217c33c25d37fcff025e33" }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
@@ -43,6 +46,8 @@ goz-winfs = { git = "https://github.com/mustafaahci/goz", rev = "78ca353b8c0b227
 windows = { version = "0.62", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_WNet", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_System_SystemInformation", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_IO", "Win32_System_Ioctl", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Authentication_Identity", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Services", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Storage_FileSystem"] }
 windows-core = "0.62"
 clipboard-win = { version = "5.4", features = ["std"] }
+tempfile = "3"
+ureq = { version = "3.2", default-features = false, features = ["native-tls"] }
 
 [build-dependencies]
 embed-resource = "=3.0.11"

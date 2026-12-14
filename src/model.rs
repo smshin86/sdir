@@ -975,14 +975,27 @@ impl Pane {
         tab.rebuild_visible();
         let resumed = tab.resume.is_some();
         if let Some(saved) = tab.resume.take() {
-            let visible: BTreeSet<_> = tab
-                .visible
-                .iter()
-                .map(|&i| tab.entries[i].path.clone())
-                .collect();
-            tab.selection = saved.selection.intersection(&visible).cloned().collect();
-            tab.cursor = saved.cursor.filter(|p| visible.contains(p));
-            tab.anchor = saved.anchor.filter(|p| visible.contains(p));
+            let mut pending = saved.selection;
+            let mut cursor = saved.cursor;
+            let mut anchor = saved.anchor;
+            tab.selection.clear();
+            tab.cursor = None;
+            tab.anchor = None;
+            for &index in tab.visible.iter() {
+                if pending.is_empty() && cursor.is_none() && anchor.is_none() {
+                    break;
+                }
+                let path = &tab.entries[index].path;
+                if let Some(selected) = pending.take(path) {
+                    tab.selection.insert(selected);
+                }
+                if cursor.as_ref() == Some(path) {
+                    tab.cursor = cursor.take();
+                }
+                if anchor.as_ref() == Some(path) {
+                    tab.anchor = anchor.take();
+                }
+            }
             tab.scroll = if saved.scroll.is_finite() {
                 saved.scroll.clamp(0., 1e12)
             } else {

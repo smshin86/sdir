@@ -1,4 +1,7 @@
-﻿#define ServiceName "SDIRIndex"
+﻿#if Ver != EncodeVer(6, 7, 4)
+  #error Windows index service installer requires Inno Setup 6.7.4.
+#endif
+#define ServiceName "SDIRIndex"
 #ifndef PriorServiceSha256
   #define PriorServiceSha256 ""
 #endif

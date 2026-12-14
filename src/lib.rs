@@ -30,6 +30,9 @@ pub mod drag;
 
 pub mod open_with;
 
+#[cfg(any(windows, test))]
+pub mod update;
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]

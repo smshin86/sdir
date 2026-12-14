@@ -17,9 +17,13 @@ $service=Full $ServiceSetup
 $image=Full $ServiceExecutable
 $appReceipt=Get-Content -LiteralPath ($app+'.build.json') -Raw | ConvertFrom-Json
 $serviceReceipt=Get-Content -LiteralPath ($service+'.build.json') -Raw | ConvertFrom-Json
+$versionField=$appReceipt.PSObject.Properties['appVersion']
+$appVersion=if ($versionField) { [string]$versionField.Value } else { '' }
 $appHash=Hash $app
 $serviceHash=Hash $service
 $imageHash=Hash $image
+$appImageHash=[string]$appReceipt.embeddedAppSha256
+if ($appImageHash -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid embedded application hash in the build receipt.' }
 if ($appHash -cne $appReceipt.setupSha256 -or $serviceHash -cne $serviceReceipt.setupSha256 -or $imageHash -cne $serviceReceipt.serviceSha256) {
     throw 'The build receipt and an embedded setup or service executable differ.'
 }
@@ -57,10 +61,26 @@ $header=@(
  'constexpr int APP_PAYLOAD_ID=101, SERVICE_PAYLOAD_ID=102;',
  ('constexpr DWORD APP_SETUP_BYTES={0}, SERVICE_SETUP_BYTES={1};' -f $appBytes,$serviceBytes),
  ('constexpr wchar_t APP_SETUP_SHA[]=L"{0}", SERVICE_SETUP_SHA[]=L"{1}";' -f $appHash,$serviceHash),
+ ('constexpr wchar_t APP_IMAGE_SHA[]=L"{0}";' -f $appImageHash),
  ('constexpr wchar_t SERVICE_IMAGE_SHA[]=L"{0}", PRIOR_SERVICE_SHA[]=L"{1}", ADDITIONAL_PRIOR_SERVICE_SHA[]=L"{2}";' -f $imageHash,$priorHash,$additionalPriorHash)
 ) -join "`r`n"
 [IO.File]::WriteAllText((Join-Path $stage 'payload.h'),$header,$utf8)
-[IO.File]::WriteAllLines((Join-Path $stage 'payload.rc'),@('101 RCDATA "AppPayload.exe"','102 RCDATA "ServicePayload.exe"'),$utf8)
+$resources=@('101 RCDATA "AppPayload.exe"','102 RCDATA "ServicePayload.exe"')
+if ($appVersion) {
+    if ($appVersion -cnotmatch '^([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})$') { throw 'Invalid app version in build receipt.' }
+    $parts=@([int]$Matches[1],[int]$Matches[2],[int]$Matches[3])
+    if ($parts | Where-Object { $_ -gt 65535 }) { throw 'App version does not fit the Windows version resource.' }
+    $fixedVersion=($parts + 0) -join ','
+    $resources+=@(
+        '1 VERSIONINFO', "FILEVERSION $fixedVersion", "PRODUCTVERSION $fixedVersion",
+        'FILEOS 0x40004L', 'FILETYPE 0x1L', 'BEGIN', '  BLOCK "StringFileInfo"', '  BEGIN',
+        '    BLOCK "040904B0"', '    BEGIN', '      VALUE "ProductName", "SDIR"',
+        '      VALUE "FileDescription", "SDIR Windows Setup"',
+        ('      VALUE "FileVersion", "{0}"' -f $appVersion), ('      VALUE "ProductVersion", "{0}"' -f $appVersion),
+        '    END', '  END', '  BLOCK "VarFileInfo"', '  BEGIN', '    VALUE "Translation", 0x409, 1200', '  END', 'END'
+    )
+}
+[IO.File]::WriteAllLines((Join-Path $stage 'payload.rc'),$resources,$utf8)
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if ($LASTEXITCODE -ne 0 -or -not $vs -or @($vs).Count -ne 1) {throw 'MSVC x64 build tools were not found.'}
@@ -99,10 +119,15 @@ try {
     $digest=Hash $output
     [ordered]@{
         artifactKind='combined-windows-installer'
+        appVersion=$appVersion
         setupSha256=$digest
         setupBytes=(Get-Item -LiteralPath $output).Length
         embeddedAppSetupSha256=$appHash
         embeddedAppSha256=$appReceipt.embeddedAppSha256
+        activeInventoryId=if ($appReceipt.PSObject.Properties['activeInventoryId']) { $appReceipt.activeInventoryId } else { '' }
+        payloadInventory=if ($appReceipt.PSObject.Properties['payloadInventory']) {
+            @($appReceipt.payloadInventory | Select-Object destination,bytes,sha256)
+        } else { @() }
         embeddedServiceSetupSha256=$serviceHash
         serviceSha256=$imageHash
         priorServiceSha256=$priorHash

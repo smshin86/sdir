@@ -48,6 +48,28 @@ std::wstring programFiles() {
     return result;
 }
 
+std::wstring installedApp() {
+    PWSTR path = nullptr;
+    check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)) && path,
+          L"SDIR 설치 위치를 확인하지 못했습니다.");
+    std::wstring result(path);
+    CoTaskMemFree(path);
+    return result + L"\\Programs\\SDIR\\SDIR.exe";
+}
+
+bool hasPairedService() {
+    wchar_t link[130]{};
+    DWORD bytes = sizeof(link);
+    const auto result = RegGetValueW(HKEY_CURRENT_USER, APP_LINK_KEY, L"IndexRemover",
+        RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, link, &bytes);
+    if (result == ERROR_FILE_NOT_FOUND) return false;
+    const auto hex = [](wchar_t c) { return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f'); };
+    check(result == ERROR_SUCCESS && bytes == sizeof(link) && link[64] == L':' &&
+          std::all_of(link, link + 64, hex) && std::all_of(link + 65, link + 129, hex),
+          L"설치된 색인 서비스의 연결 정보를 읽지 못했습니다.");
+    return true;
+}
+
 bool isElevated() {
     return IsUserAnAdmin() != FALSE;
 }
@@ -135,22 +157,24 @@ DWORD registryNumber(const wchar_t* key, const wchar_t* name) {
 }
 
 enum class ServiceState { absent, current, prior, conflict };
-ServiceState serviceState(const std::wstring& sid) {
+ServiceState serviceState(const std::wstring& sid, bool waitForPrior=false) {
     const std::wstring root=programFiles()+L"\\SDIR Index Service";
     const std::wstring image=root+L"\\SDIRIndexService.exe";
     constexpr wchar_t ownerKey[]=L"SOFTWARE\\SDIR\\IndexService";
     constexpr wchar_t imageKey[]=L"SYSTEM\\CurrentControlSet\\Services\\SDIRIndex";
     const DWORD attributes=GetFileAttributesW(root.c_str());
     const std::wstring owner=registryText(ownerKey,L"OwnerSid");
-    const auto manager=OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT);
-    check(manager!=nullptr,L"Windows 서비스 관리자를 열 수 없습니다.");
-    const auto service=OpenServiceW(manager,L"SDIRIndex",SERVICE_QUERY_STATUS);
-    const DWORD serviceError=service?ERROR_SUCCESS:GetLastError();
+    struct ServiceHandle {
+        SC_HANDLE value;
+        ~ServiceHandle() { if(value) CloseServiceHandle(value); }
+    };
+    const ServiceHandle manager{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};
+    check(manager.value!=nullptr,L"Windows 서비스 관리자를 열 수 없습니다.");
+    const ServiceHandle service{OpenServiceW(manager.value,L"SDIRIndex",SERVICE_QUERY_STATUS)};
+    const DWORD serviceError=service.value?ERROR_SUCCESS:GetLastError();
     SERVICE_STATUS status{};
-    const bool statusOk=service&&QueryServiceStatus(service,&status);
-    if(service)CloseServiceHandle(service);
-    CloseServiceHandle(manager);
-    if(!service && serviceError==ERROR_SERVICE_DOES_NOT_EXIST && attributes==INVALID_FILE_ATTRIBUTES && owner.empty()) return ServiceState::absent;
+    const bool statusOk=service.value&&QueryServiceStatus(service.value,&status);
+    if(!service.value && serviceError==ERROR_SERVICE_DOES_NOT_EXIST && attributes==INVALID_FILE_ATTRIBUTES && owner.empty()) return ServiceState::absent;
     if(!statusOk || attributes==INVALID_FILE_ATTRIBUTES || (attributes&FILE_ATTRIBUTE_REPARSE_POINT) ||
        !(attributes&FILE_ATTRIBUTE_DIRECTORY) || owner!=sid ||
        !equals(registryText(imageKey,L"ImagePath"),L"\""+image+L"\"") ||
@@ -158,7 +182,15 @@ ServiceState serviceState(const std::wstring& sid) {
        registryNumber(imageKey,L"Type")!=SERVICE_WIN32_OWN_PROCESS) return ServiceState::conflict;
     const auto hash=fileHash(image);
     if(hash==SERVICE_IMAGE_SHA)return ServiceState::current;
-    if(!hash.empty()&&(hash==PRIOR_SERVICE_SHA||hash==ADDITIONAL_PRIOR_SERVICE_SHA)&&status.dwCurrentState==SERVICE_STOPPED)return ServiceState::prior;
+    if(!hash.empty()&&(hash==PRIOR_SERVICE_SHA||hash==ADDITIONAL_PRIOR_SERVICE_SHA)){
+        if(waitForPrior){
+            for(int attempt=0;attempt<48&&status.dwCurrentState!=SERVICE_STOPPED;++attempt){
+                Sleep(250);
+                if(!QueryServiceStatus(service.value,&status))return ServiceState::conflict;
+            }
+        }
+        if(status.dwCurrentState==SERVICE_STOPPED)return ServiceState::prior;
+    }
     return ServiceState::conflict;
 }
 
@@ -279,10 +311,26 @@ DWORD requestElevation(){
     check(bool(process),L"관리자 설치 프로세스를 확인하지 못했습니다.");
     return waitFor(process.value);
 }
+
+void restartApp(const std::wstring& expectedHash) {
+    const auto path = installedApp();
+    check(!expectedHash.empty()&&fileHash(path) == expectedHash, L"설치한 SDIR 파일을 확인하지 못했습니다.");
+    std::wstring command = L"\"" + path + L"\"";
+    STARTUPINFOW start{};
+    start.cb = sizeof(start);
+    PROCESS_INFORMATION info{};
+    const auto directory = path.substr(0, path.rfind(L'\\'));
+    check(CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
+                        nullptr, directory.c_str(), &start, &info) != FALSE,
+          L"SDIR을 다시 시작하지 못했습니다.");
+    CloseHandle(info.hProcess);
+    CloseHandle(info.hThread);
+}
 }
 
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
     bool quiet=false;
+    bool update=false;
     PWSTR* args=nullptr;
     try{
         check(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)!=FALSE,L"Windows 시스템 라이브러리 경로를 설정하지 못했습니다.");
@@ -304,7 +352,12 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
             LocalFree(args); return 0;
         }
         bool service=true, explicitChoice=false;
-        for(int i=1;i<count;++i){
+        std::wstring updateHash;
+        if(count==3&&std::wstring(args[1])==L"--update"){
+            update=true;
+            updateHash=args[2];
+        }
+        for(int i=1;!update&&i<count;++i){
             std::wstring arg=args[i];
             if(arg==L"--silent"&&!quiet){quiet=true;continue;}
             if(!explicitChoice&&(arg==L"--app-only"||arg==L"--with-service")){
@@ -314,6 +367,20 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
         }
         LocalFree(args); args=nullptr;
         check(!isElevated(),L"SDIR을 사용할 Windows 계정에서 설치 파일을 일반 실행해 주세요.");
+        const auto updatePath=update?modulePath():std::wstring{};
+        std::wstring previousAppHash;
+        Handle updateLock(update?CreateFileW(updatePath.c_str(),GENERIC_READ,FILE_SHARE_READ,
+                                             nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr):nullptr);
+        if(update){
+            check(updateLock && updateHash.size()==64 && fileHash(updatePath)==updateHash,
+                  L"내려받은 업데이트 파일의 해시가 일치하지 않습니다.");
+            previousAppHash=fileHash(installedApp());
+            check(!previousAppHash.empty(),
+                  L"현재 사용자에게 설치된 SDIR을 확인하지 못했습니다.");
+            service=hasPairedService();
+            quiet=true;
+            explicitChoice=true;
+        }
         check(!quiet||explicitChoice,L"자동 설치에는 설치 범위를 지정해 주세요.");
         Handle installLock(CreateMutexW(nullptr, TRUE, APP_INSTALL_MUTEX));
         check(installLock && GetLastError() != ERROR_ALREADY_EXISTS, L"이미 실행 중인 SDIR 설치를 끝내 주세요.");
@@ -323,15 +390,26 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
         if(!explicitChoice)appArguments+=L" /SDIR-INDEX-OPTION=1 /MERGETASKS=indexservice";
         const auto appExit=spawnInstaller(setup,appArguments);
         if(!explicitChoice&&appExit==APP_ONLY_WIZARD_EXIT)return 0;
-        if(appExit!=0)return static_cast<int>(appExit);
-        if(!service)return 0;
-        const auto state=serviceState(tokenSid(GetCurrentProcess()));
+        if(appExit!=0){
+            if(update){
+                MessageBoxW(nullptr,L"SDIR 앱을 업데이트하지 못했습니다. 실행 중인 파일 작업을 확인하고 다시 시도해 주세요.",L"SDIR 업데이트",MB_OK|MB_ICONWARNING);
+                restartApp(previousAppHash);
+            }
+            return static_cast<int>(appExit);
+        }
+        if(!service){
+            if(update)restartApp(APP_IMAGE_SHA);
+            return 0;
+        }
+        const auto state=serviceState(tokenSid(GetCurrentProcess()),update);
         if(state==ServiceState::current){
             linkIndexService();
+            if(update)restartApp(APP_IMAGE_SHA);
             return 0;
         }
         if(state==ServiceState::conflict){
-            if(!quiet)MessageBoxW(nullptr,L"앱 설치는 끝났습니다. 기존 색인 서비스가 사용 중이거나 등록이 다릅니다. 서비스를 그대로 유지했습니다.",L"SDIR 색인 서비스",MB_OK|MB_ICONWARNING);
+            if(!quiet||update)MessageBoxW(nullptr,L"앱 설치는 끝났습니다. 기존 색인 서비스가 사용 중이거나 등록이 다릅니다. 서비스를 그대로 유지했습니다.",L"SDIR 색인 서비스",MB_OK|MB_ICONWARNING);
+            if(update)restartApp(APP_IMAGE_SHA);
             return ERROR_INSTALL_FAILURE;
         }
         const auto serviceExit=requestElevation();
@@ -339,11 +417,12 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
             check(serviceState(tokenSid(GetCurrentProcess()))==ServiceState::current, L"설치 후 색인 서비스의 소유권을 확인하지 못했습니다.");
             linkIndexService();
         }
-        if(serviceExit!=0&&!quiet)MessageBoxW(nullptr,L"앱 설치는 끝났습니다. 색인 서비스 설치는 완료되지 않았습니다.",L"SDIR 색인 서비스",MB_OK|MB_ICONWARNING);
+        if(serviceExit!=0&&(!quiet||update))MessageBoxW(nullptr,L"앱 설치는 끝났습니다. 색인 서비스 설치는 완료되지 않았습니다. 통합 설치 파일로 다시 시도할 수 있습니다.",L"SDIR 색인 서비스",MB_OK|MB_ICONWARNING);
+        if(update)restartApp(APP_IMAGE_SHA);
         return static_cast<int>(serviceExit);
     }catch(const std::wstring& error){
         if(args)LocalFree(args);
-        if(!quiet)MessageBoxW(nullptr,error.c_str(),L"SDIR 설치",MB_OK|MB_ICONERROR);
+        if(!quiet||update)MessageBoxW(nullptr,error.c_str(),L"SDIR 설치",MB_OK|MB_ICONERROR);
         return ERROR_INSTALL_FAILURE;
     }catch(...){
         if(args)LocalFree(args);

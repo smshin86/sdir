@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory=$true)][string]$ServiceExecutable,
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
     [string]$PreviousServiceExecutable,
-    [string]$AdditionalPreviousServiceExecutable
+    [string]$AdditionalPreviousServiceExecutable,
+    [string]$CompilerMetadataPath
 )
 $ErrorActionPreference='Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -11,7 +12,8 @@ if ((Split-Path $payload -Leaf) -ine 'SDIRIndexService.exe') {
     throw 'Use the compiled SDIRIndexService.exe payload.'
 }
 $iss = Join-Path $repo 'packaging\windows-index-service\SDIRIndex.iss'
-$pin = Get-Content -Raw -LiteralPath (Join-Path $repo 'docs\task-id\windows-installer\compiler.json') | ConvertFrom-Json
+if (-not $CompilerMetadataPath) { $CompilerMetadataPath = Join-Path $repo 'docs\task-id\windows-installer\compiler.json' }
+$pin = Get-Content -Raw -LiteralPath $CompilerMetadataPath | ConvertFrom-Json
 if ($pin.version -ne '6.7.4') { throw 'Unexpected configured compiler version.' }
 $compiler = Join-Path $pin.installedPath 'ISCC.exe'
 if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Pinned compiler unavailable.' }

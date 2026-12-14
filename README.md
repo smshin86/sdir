@@ -111,6 +111,8 @@ Windows의 폴더 목록 열거에 포함된 메타데이터를 재사용해 파
 
 Windows: Rust MSVC 1.94 이상과 Visual Studio C++ Build Tools, WebView2 Runtime을 준비합니다.
 
+설치형의 앱 내 업데이트와 GitHub 모바일 승인 배포는 [Windows 자동 업데이트](docs/windows-update.md)를 참고하세요.
+
 ```powershell
 .\scripts\build-windows.ps1 -Test
 .\dist\SDIR.exe

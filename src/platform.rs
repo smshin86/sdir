@@ -394,6 +394,26 @@ mod windows_impl {
         Vec<Change>,
         Vec<crate::model::ItemOutcome>,
     ) {
+        if let FileAction::NewFolder { destination, name } = action {
+            let path = destination.to_path().join(name);
+            if let Err(error) = std::fs::create_dir(&path) {
+                let message = if error.kind() == std::io::ErrorKind::AlreadyExists {
+                    "같은 이름의 항목이 이미 있습니다.".into()
+                } else {
+                    error.to_string()
+                };
+                return (Err(message), vec![], vec![], vec![]);
+            }
+            let path = NativePath::new(&path);
+            let change = Change {
+                kind: ChangeKind::New,
+                source: None,
+                destination: Some(path.clone()),
+                recycled: None,
+                overwritten: false,
+            };
+            return (Ok(false), vec![path], vec![change], vec![]);
+        }
         let paths = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
         let changes = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
         let outcomes = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
@@ -978,16 +998,7 @@ mod windows_impl {
                         let name = wide(name);
                         operation.RenameItem(&item(source)?, PCWSTR(name.as_ptr()), none)?;
                     }
-                    FileAction::NewFolder { destination, name } => {
-                        let name = wide(name);
-                        operation.NewItem(
-                            &item(destination)?,
-                            0x10,
-                            PCWSTR(name.as_ptr()),
-                            PCWSTR::null(),
-                            none,
-                        )?;
-                    }
+                    FileAction::NewFolder { .. } => unreachable!("handled by perform"),
                 }
                 let performed = operation.PerformOperations();
                 let _ = operation.Unadvise(cookie);
