@@ -30,6 +30,11 @@ if ($commit -cnotmatch '^[a-f0-9]{40}$') { throw 'Cannot identify the source com
 $status = Invoke-SourceGit @('status','--porcelain','--untracked-files=normal')
 if ($status) { throw 'Build a release from a committed, clean source tree.' }
 $compilerInfo = Get-Content -Raw -LiteralPath $compiler | ConvertFrom-Json
+if ($compilerInfo.version -ne '6.7.4' -or -not $compilerInfo.installedPath -or
+    $compilerInfo.sha256 -cnotmatch '^[a-f0-9]{64}$' -or -not $compilerInfo.bytes -or
+    $compilerInfo.authenticode -cne 'Valid' -or $compilerInfo.publisher -notmatch 'Pyrsys B\.V\.') {
+    throw 'Compiler metadata must describe the verified Inno Setup 6.7.4 installer and its signature.'
+}
 $iscc = Get-Item -LiteralPath (Join-Path $compilerInfo.installedPath 'ISCC.exe')
 $isccSignature = Get-AuthenticodeSignature -LiteralPath $iscc.FullName
 if ($compilerInfo.version -ne '6.7.4' -or
