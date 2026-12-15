@@ -95,6 +95,58 @@ jobs:
           PRIOR: ${{ inputs.previous_service_sha256 }}
           ADDITIONAL_PRIOR: ${{ inputs.additional_previous_service_sha256 }}
         run: |
+          # Elevated runner tokens may default to the Administrators group as object owner.
+          # Cache tests use files owned by the same user as the process token.
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.ComponentModel;
+          using System.Runtime.InteropServices;
+          using System.Security.Principal;
+          using Microsoft.Win32.SafeHandles;
+
+          public static class SdirBuildFileOwner {
+              [StructLayout(LayoutKind.Sequential)]
+              struct TokenOwner { public IntPtr Owner; }
+
+              [DllImport("advapi32.dll", SetLastError = true)]
+              static extern bool SetTokenInformation(SafeAccessTokenHandle token, int kind,
+                  ref TokenOwner owner, int size);
+
+              public static void UseCurrentUser() {
+                  using (var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query | TokenAccessLevels.AdjustDefault)) {
+                      var user = identity.User;
+                      var sid = new byte[user.BinaryLength];
+                      user.GetBinaryForm(sid, 0);
+                      var pinned = GCHandle.Alloc(sid, GCHandleType.Pinned);
+                      try {
+                          var owner = new TokenOwner { Owner = pinned.AddrOfPinnedObject() };
+                          const int TokenOwnerInformation = 4;
+                          if (!SetTokenInformation(identity.AccessToken, TokenOwnerInformation, ref owner, Marshal.SizeOf<TokenOwner>())) {
+                              throw new Win32Exception(Marshal.GetLastWin32Error());
+                          }
+                      } finally { pinned.Free(); }
+                  }
+              }
+          }
+          '@
+          $probe = Join-Path ([IO.Path]::GetTempPath()) ('sdir-owner-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $probe | Out-Null
+          try {
+            $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $defaultOwner = (Get-Acl -LiteralPath $probe).GetOwner([Security.Principal.SecurityIdentifier]).Value
+            if ($defaultOwner -cne $user) {
+              Write-Output "Runner temp directory owner differs from token user; setting the build token default owner to the token user."
+              [SdirBuildFileOwner]::UseCurrentUser()
+            }
+            $owned = Join-Path $probe 'user-owned'
+            New-Item -ItemType Directory -Path $owned | Out-Null
+            if ((Get-Acl -LiteralPath $owned).GetOwner([Security.Principal.SecurityIdentifier]).Value -cne $user) {
+              throw 'Files created by the build must be owned by the runner user.'
+            }
+            [IO.Directory]::Delete($owned)
+          } finally {
+            if (@(Get-ChildItem -LiteralPath $probe -Force).Count -eq 0) { [IO.Directory]::Delete($probe) }
+          }
           $parameters = @{
             OutputDirectory = (Join-Path $env:RUNNER_TEMP 'sdir-build')
             CompilerMetadataPath = (Join-Path $env:RUNNER_TEMP 'inno-compiler.json')
