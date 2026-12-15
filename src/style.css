@@ -20,7 +20,25 @@
 
 .pane[data-view="icons"][data-small-icons="true"] .file-row{padding:2px 4px;gap:1px}.pane[data-view="icons"][data-small-icons="true"] .file-name{gap:2px}.pane[data-view="icons"][data-small-icons="true"] .file-name>.icon{width:23px;height:23px}.pane[data-view="icons"][data-small-icons="true"] .file-name>span:first-of-type{-webkit-line-clamp:1;max-height:15px}.pane[data-view="icons"][data-small-icons="true"] .file-kind{display:none}
 /* Lazy, virtualized drive tree; its scroll stays independent from the file panes. */
-.tree-section{min-height:0}.tree-refresh{margin-left:auto;font-size:17px;padding:0 4px;color:var(--muted)}.tree-computer{display:flex;align-items:center;gap:7px;width:100%;height:28px;padding:0 8px;text-align:left;font-size:11px;color:var(--text)}.tree-computer .icon{width:15px;height:15px}.drive-tree{height:clamp(112px,30vh,340px);overflow:auto;position:relative;scrollbar-width:thin;scrollbar-color:var(--border) transparent}.tree-space{position:relative}.tree-rows{position:absolute;top:0;left:0;right:0}.tree-row{height:28px;display:flex;align-items:center;box-sizing:border-box;border-radius:4px;white-space:nowrap}.tree-row.selected{background:var(--selected);color:var(--accent)}.tree-expander{flex:0 0 22px;width:22px;height:26px;color:var(--muted);font-size:15px;padding:0}.tree-expander:disabled{opacity:.35}.tree-label{flex:1;display:flex;align-items:center;gap:6px;min-width:0;height:26px;padding:0 3px;text-align:left;color:var(--text);font-size:11px}.tree-label .icon{flex:0 0 15px;width:15px;height:15px}.tree-label span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.tree-message{height:28px;box-sizing:border-box;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px;line-height:28px;color:var(--muted)}.tree-retry{font-size:10px;text-decoration:underline;color:var(--accent);margin-left:5px}
+.tree-section{min-height:0}
+.tree-section .section-label{min-height:24px;margin:0 12px 8px;letter-spacing:0}
+.tree-refresh{display:grid;place-items:center;width:24px;height:24px;padding:0;border-radius:5px;font-size:16px;color:var(--muted)}
+.tree-refresh:hover,.tree-computer:hover,.tree-row:not(.selected):hover{background:var(--hover)}
+.tree-computer{display:flex;align-items:center;gap:6px;width:calc(100% - 8px);height:28px;margin:0 4px 3px;padding:0 7px;text-align:left;border-radius:5px;font-size:11px;color:var(--text)}
+.tree-computer .icon{width:14px;height:14px}
+.drive-tree{height:clamp(112px,30vh,340px);margin:0 4px;overflow:auto;overflow-anchor:none;position:relative;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+.tree-space{position:relative}
+.tree-rows{position:absolute;inset:0 0 auto}
+.tree-row{height:28px;display:flex;align-items:center;box-sizing:border-box;border-radius:5px;white-space:nowrap}
+.tree-row.selected{background:var(--selected);box-shadow:inset 2px 0 var(--accent)}
+.tree-row.selected .tree-label{font-weight:600;color:var(--accent)}
+.tree-expander{flex:0 0 18px;width:18px;height:26px;color:var(--muted);font-size:14px;padding:0}
+.tree-expander:disabled{opacity:.35}
+.tree-label{flex:1;display:flex;align-items:center;gap:5px;min-width:0;height:26px;padding:0 5px 0 2px;text-align:left;color:var(--text);font-size:11px}
+.tree-label .icon{flex:0 0 14px;width:14px;height:14px}
+.tree-label span{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.tree-message{height:28px;box-sizing:border-box;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px;line-height:28px;color:var(--muted)}
+.tree-retry{font-size:10px;text-decoration:underline;color:var(--accent);margin-left:5px}
 
 .sidebar{padding-bottom:20px}.sidebar.collapsed{width:36px;padding:8px 3px;overflow:hidden}
 .sidebar-content[hidden]{display:none}
@@ -57,14 +75,16 @@
 .context-submenu button[aria-checked="true"]{font-weight:600}
 .context-submenu button[aria-checked="true"]::after{content:"✓";float:right;color:var(--accent)}
 .context-submenu[aria-label="정렬 기준"] button:nth-child(4),.file-context-menu>button[data-command="windows_menu"]{margin-top:4px;border-top:1px solid var(--border)}
-.tree-follow{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);margin:0 8px 6px}.tree-follow input{margin:0}
+.tree-follow{display:flex;align-items:center;gap:7px;min-height:28px;padding:4px 8px;margin:0 4px 8px;border-radius:5px;font-size:11px;color:var(--text);cursor:pointer}
+.tree-follow:hover{background:var(--hover)}
+.tree-follow input{margin:0;flex-shrink:0;accent-color:var(--accent)}
 .tree-follow > span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .pane-appearance{font-size:13px;color:var(--muted);padding:0 3px;flex-shrink:0}.tab-pinned{font-size:8px;color:var(--accent);padding-left:3px}.column-settings{display:flex;flex-direction:column;gap:8px}.column-settings label{display:grid;grid-template-columns:1fr 25px 90px;align-items:center;gap:8px;font-size:12px}.column-settings input[type=number]{width:90px;padding:5px;border:1px solid var(--border);border-radius:4px;background:var(--field)}.icon-size-setting{display:flex;flex-direction:column;gap:8px;font-size:12px;margin-top:20px}.app .pane[data-view=details] .column-hidden{display:none!important}.app .pane[data-view=icons] .file-name .icon{width:var(--file-icon-size);height:var(--file-icon-size)}
 .batch-dialog,.journal-dialog{width:min(760px,94vw);max-height:90vh;display:flex;flex-direction:column}.batch-fields{display:flex;flex-wrap:wrap;gap:8px}.batch-fields label{display:flex;flex-direction:column;flex:1 1 120px;gap:4px}.batch-fields input{width:100%;min-width:0}.batch-preview,.journal-list{overflow:auto;min-height:80px;max-height:45vh;margin:12px 0}.rename-preview{display:grid;grid-template-columns:1fr 20px 1fr;gap:8px;padding:5px;border-bottom:1px solid var(--border)}.rename-preview span,.rename-preview strong{overflow-wrap:anywhere}.batch-error,.job-failed{color:var(--danger,#b42318)}.journal-entry{border-bottom:1px solid var(--border);padding:10px 0}.journal-entry h3{margin:0}.journal-entry p{overflow-wrap:anywhere;margin:5px 0}.journal-entry details{max-height:170px;overflow:auto}.job-success{color:var(--text-muted)}
 
 
 
-.drive-tree:focus{outline:1px solid var(--accent);outline-offset:-1px}.tree-row.keyboard-focused{box-shadow:inset 0 0 0 1px var(--accent)}
+.drive-tree:focus{outline:1px solid var(--accent);outline-offset:-1px}.drive-tree:focus .tree-row.keyboard-focused{box-shadow:inset 0 0 0 1px var(--accent)}
 
 .file-row{user-select:none}
 

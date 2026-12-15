@@ -202,8 +202,9 @@ struct AppModel {
     tree_cursor: Option<NativePath>,
     tree_follow: bool,
     tree_seen: Option<NativePath>,
+    tree_follow_target: Option<NativePath>,
     tree_tasks: std::collections::VecDeque<(NativePath, bool)>,
-    tree_pending_auto: bool,
+    tree_pending_follow: bool,
     layout: usize,
     pane_arrangement: PaneArrangement,
     active: usize,
@@ -347,6 +348,7 @@ impl AppModel {
             tree_cursor: None,
             tree_follow: s.tree_follow,
             tree_seen: None,
+            tree_follow_target: None,
             tree_tasks: {
                 let mut v = s
                     .tree_expanded
@@ -359,7 +361,7 @@ impl AppModel {
                 v.sort_by_key(|p| p.to_path().components().count());
                 v.into_iter().map(|p| (p, true)).collect()
             },
-            tree_pending_auto: false,
+            tree_pending_follow: false,
             layout,
             pane_arrangement: s.pane_arrangement.layout(layout).arrangement,
             active: s.active_pane.min(layout - 1),
@@ -553,7 +555,7 @@ impl AppModel {
                 .tree
                 .nodes
                 .iter()
-                .filter(|(_, n)| n.expanded)
+                .filter(|(_, n)| n.expanded && !n.followed)
                 .map(|(p, _)| p.clone())
                 .chain(
                     self.tree_tasks
@@ -568,6 +570,10 @@ impl AppModel {
             tree_follow: self.tree_follow,
             tree_open: self.tree.open,
         }
+    }
+    fn cancel_tree_follow(&mut self) -> bool {
+        self.tree_follow_target = None;
+        std::mem::take(&mut self.tree_pending_follow) && self.tree.pending.take().is_some()
     }
     fn edit_query(&mut self, query: String) {
         self.query = query;
@@ -1984,6 +1990,7 @@ fn pane_shortcut(
         let path = sdir::tree::tree_key(state.panes[pane].tab().path.clone());
         state.tree.open = true;
         state.tree_cursor = Some(path.clone());
+        state.tree_tasks.retain(|(_, expand)| *expand);
         state.tree_tasks.push_front((path, false));
         state.tree_tasks.truncate(65);
         state.dirty();
@@ -4782,14 +4789,11 @@ fn Icon(kind: String) -> Element {
 
 fn tree_toggle(mut model: Signal<AppModel>, bridge: &Bridge, path: NativePath, retry: bool) {
     let path = sdir::tree::tree_key(path);
-    {
-        let mut s = model.write();
-        s.tree_tasks.clear();
-        s.tree_pending_auto = false;
-        s.dirty();
-    }
     let (request, cancel) = {
         let mut s = model.write();
+        s.tree_tasks.clear();
+        let cancel_follow = s.cancel_tree_follow();
+        s.dirty();
         let expanded = s.tree.nodes.get(&path).is_some_and(|n| n.expanded);
         if expanded && !retry {
             s.tree.collapse(&path);
@@ -4800,7 +4804,7 @@ fn tree_toggle(mut model: Signal<AppModel>, bridge: &Bridge, path: NativePath, r
                 .tree
                 .begin(&path)
                 .map(|id| Request::Tree { id, path, hidden });
-            (request, false)
+            (request, cancel_follow)
         }
     };
     if cancel {
@@ -4826,7 +4830,8 @@ fn DirectoryTree(mut model: Signal<AppModel>) -> Element {
         .position(|r| r.path == cursor && r.message.is_none())
         .map(|i| format!("tree-node-{i}"))
         .unwrap_or_default();
-    let tree_busy = s.tree.pending.is_some() || !s.tree_tasks.is_empty();
+    let tree_busy =
+        s.tree.pending.is_some() || s.tree_follow_target.is_some() || !s.tree_tasks.is_empty();
     let nodes = &s.tree.nodes;
     let start = ((*scroll.read() / 28.) as usize)
         .saturating_sub(4)
@@ -4835,24 +4840,40 @@ fn DirectoryTree(mut model: Signal<AppModel>) -> Element {
     let height = rows.len() * 28;
     rsx! {
         div{class:"sidebar-section tree-section",
-            div{class:"section-label",span{"폴더 트리"}button{class:"tree-refresh",title:"폴더 트리 새로고침",onclick:{let b=bridge.clone();move |_|{b.tree.cancel();model.write().tree.reset();model.write().tree_seen=None;model.write().dirty();scroll.set(0.);let _=document::eval("document.querySelector('.drive-tree')?.scrollTo(0,0)");}},"↻"}}
-            label{class:"tree-follow",input{r#type:"checkbox",checked:follow,onchange:move|e:FormEvent|{let mut s=model.write();s.tree_follow=e.checked();s.tree_seen=None;s.tree_tasks.clear();s.dirty();}}span{title:"현재 위치 따라가기","현재 위치 따라가기"}}
-            button{class:"tree-computer", "aria-expanded":open,onclick:{let b=bridge.clone();move |_|{let mut s=model.write();s.tree.open=!s.tree.open;s.dirty();if !s.tree.open{b.tree.cancel();s.tree.reset();s.tree_tasks.clear();}else{s.tree_seen=None;}}},span{if open{"⌄"}else{"›"}}Icon{kind:"drive"}span{"내 PC"}}
+            div{class:"section-label",span{"폴더 트리"}button{class:"tree-refresh",title:"폴더 트리 새로고침",onclick:{let b=bridge.clone();move |_|{
+                b.tree.cancel();
+                let mut s=model.write();
+                s.cancel_tree_follow();
+                s.tree.reset();
+                s.tree_seen=None;
+                s.tree_tasks.clear();
+                s.dirty();
+                scroll.set(0.);
+                let _=document::eval("document.querySelector('.drive-tree')?.scrollTo(0,0)");
+            }},"↻"}}
+            label{class:"tree-follow",input{r#type:"checkbox",checked:follow,onchange:{let b=bridge.clone();move|e:FormEvent|{
+                let mut s=model.write();
+                if s.cancel_tree_follow() { b.tree.cancel(); }
+                s.tree_follow=e.checked();
+                s.tree_seen=None;
+                s.dirty();
+            }}}span{title:"현재 위치 따라가기","현재 위치 따라가기"}}
+            button{class:"tree-computer", "aria-expanded":open,onclick:{let b=bridge.clone();move |_|{let mut s=model.write();s.tree.open=!s.tree.open;s.dirty();if !s.tree.open{b.tree.cancel();s.cancel_tree_follow();s.tree.reset();s.tree_tasks.clear();}else{s.tree_seen=None;}}},span{if open{"⌄"}else{"›"}}Icon{kind:"drive"}span{"내 PC"}}
             if open {
                 div{class:"drive-tree",style:"height:min({height}px,clamp(112px,30vh,340px))",role:"tree","aria-label":"드라이브와 폴더",tabindex:0,"data-focused-path":"{focused_path}","aria-activedescendant":"{active_descendant}","aria-busy":tree_busy,onkeydown:{let b=bridge.clone();move|e:KeyboardEvent|{let (path,expanded)={let s=model.read();let p=sdir::tree::tree_key(s.tree_cursor.clone().unwrap_or_else(||s.path()));let expanded=s.tree.nodes.get(&p).is_some_and(|n|n.expanded);(p,expanded)};tree_key(e,model,&b,path,expanded);}},onscroll:move|e:ScrollEvent|scroll.set(e.scroll_top()),
                     div{class:"tree-space",style:"height:{height}px",
                         div{class:"tree-rows",style:"transform:translateY({start*28}px)",
                             for (offset,row) in rows[start..end].iter().enumerate() { {
-                                let path=sdir::tree::tree_key(row.path.clone());let full=path.display();let depth=row.depth;let indent=depth.min(16)*13;
+                                let path=sdir::tree::tree_key(row.path.clone());let full=path.display();let depth=row.depth;let indent=depth.min(12)*9;
                                 let node=nodes.get(&path).cloned().unwrap_or_default();let expanded=node.expanded;let empty=node.loaded&&node.children.is_empty()&&node.message.is_none();let loading=s.tree.pending.as_ref().is_some_and(|(_,p)|p==&path);
                                 let selected=path==active_path;let keyboard=path==cursor;let row_id=format!("tree-node-{}",start+offset);let row_class=format!("tree-row{}{}",if selected{" selected"}else{""},if keyboard{" keyboard-focused"}else{""});let name=if depth==0{format!("드라이브 ({full})")}else{path.name()};let label=if expanded{"접기"}else{"펼치기"};
                                 if let Some(message)=&row.message {
-                                        rsx! { div{key:"message-{full}",class:"tree-message",style:"padding-left:min({indent+23}px, 45%)",title:"{message}",span{"{message}"}
+                                        rsx! { div{key:"message-{full}",class:"tree-message",style:"padding-left:min({indent+19}px, 35%)",title:"{message}",span{"{message}"}
                                             if !loading&&node.message.is_some(){button{class:"tree-retry",title:"{full} 다시 시도",onclick:{let b=bridge.clone();let p=path.clone();move |_|tree_toggle(model,&b,p.clone(),true)},"다시 시도"}}
                                         }
                                         }
                                     }else{
-                                        rsx! { div{key:"node-{full}",class:row_class,id:row_id,role:"treeitem","aria-level":depth+1,"aria-expanded":expanded,"aria-selected":selected,"aria-busy":loading,"data-tree-path":"{full}",style:"padding-left:min({indent}px, 35%)",tabindex:-1,onkeydown:{let b=bridge.clone();let p=path.clone();move|e:KeyboardEvent|tree_key(e,model,&b,p.clone(),expanded)},
+                                        rsx! { div{key:"node-{full}",class:row_class,id:row_id,role:"treeitem","aria-level":depth+1,"aria-expanded":expanded,"aria-selected":selected,"aria-busy":loading,"data-tree-path":"{full}",style:"padding-left:min({indent}px, 25%)",tabindex:-1,onkeydown:{let b=bridge.clone();let p=path.clone();move|e:KeyboardEvent|tree_key(e,model,&b,p.clone(),expanded)},
                                             button{class:"tree-expander",tabindex:-1,title:"{full} {label}","aria-label":"{full} {label}",disabled:empty,onclick:{let b=bridge.clone();let p=path.clone();move |_|tree_toggle(model,&b,p.clone(),false)},if loading{"…"}else if empty{"·"}else if expanded{"⌄"}else{"›"}}
                                             button{class:"tree-label",tabindex:-1,title:"{full}",onclick:{let b=bridge.clone();let p=path.clone();move |_|tree_navigate(model,&b,p.clone())},Icon{kind:if depth==0{"drive"}else{"folder"}}span{"{name}"}}
                                         }

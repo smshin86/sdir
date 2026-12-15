@@ -8,6 +8,9 @@
 #ifndef AdditionalPriorServiceSha256
   #define AdditionalPriorServiceSha256 ""
 #endif
+#ifndef LegacyPriorServiceSha256
+  #define LegacyPriorServiceSha256 ""
+#endif
 
 [Setup]
 AppId=SDIR-Index-Service-BF7D31D4-84CC-482A-8AE5-45C9BEA4100F
@@ -171,7 +174,8 @@ begin
   UpgradePriorHash := GetSHA256OfFile(ExpectedImage());
   if (UpgradePriorHash = '') or
      ((CompareText(UpgradePriorHash, '{#PriorServiceSha256}') <> 0) and
-      (CompareText(UpgradePriorHash, '{#AdditionalPriorServiceSha256}') <> 0)) then Exit;
+      (CompareText(UpgradePriorHash, '{#AdditionalPriorServiceSha256}') <> 0) and
+      (CompareText(UpgradePriorHash, '{#LegacyPriorServiceSha256}') <> 0)) then Exit;
   if not RegQueryStringValue(HKLM64, RegistryPath, 'OwnerSid', Sid) or (Sid <> ExpectedSid) then Exit;
   if not RegQueryStringValue(HKLM64, ImageRegistryPath, 'ImagePath', Image) or
     (CompareText(Image, '"' + ExpectedImage() + '"') <> 0) then Exit;

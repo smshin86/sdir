@@ -45,6 +45,11 @@ if ($additionalPriorHash -and $additionalPriorHash -cnotmatch '^[a-f0-9]{64}$') 
 $additionalReceipt=$serviceReceipt.PSObject.Properties['additionalPriorServiceSha256']
 $additionalExpected=if ($additionalReceipt) { [string]$additionalReceipt.Value } else { '' }
 if ($additionalPriorHash -cne $additionalExpected) { throw 'The embedded service installer and combined installer must pin the same additional prior release.' }
+$legacyHash=(Get-Content -LiteralPath (Join-Path $repo 'packaging\windows-index-service\legacy-0.6.3.sha256') -Raw).Trim()
+$legacyReceipt=$serviceReceipt.PSObject.Properties['legacyPriorServiceSha256']
+if ($legacyHash -cnotmatch '^[a-f0-9]{64}$' -or -not $legacyReceipt -or $legacyHash -cne $legacyReceipt.Value) {
+    throw 'The embedded service installer and combined installer must pin the same legacy release.'
+}
 if (-not $OutputPath) {
     $cargoManifest=Get-Content -LiteralPath (Join-Path $repo 'Cargo.toml') -Raw
     $version=[regex]::Match($cargoManifest,'(?m)^version\s*=\s*"(?<version>[0-9]+\.[0-9]+\.[0-9]+)"\s*$')
@@ -78,7 +83,7 @@ $header=@(
  ('constexpr DWORD APP_SETUP_BYTES={0}, SERVICE_SETUP_BYTES={1};' -f $appBytes,$serviceBytes),
  ('constexpr wchar_t APP_SETUP_SHA[]=L"{0}", SERVICE_SETUP_SHA[]=L"{1}";' -f $appHash,$serviceHash),
  ('constexpr wchar_t APP_IMAGE_SHA[]=L"{0}";' -f $appImageHash),
- ('constexpr wchar_t SERVICE_IMAGE_SHA[]=L"{0}", PRIOR_SERVICE_SHA[]=L"{1}", ADDITIONAL_PRIOR_SERVICE_SHA[]=L"{2}";' -f $imageHash,$priorHash,$additionalPriorHash)
+ ('constexpr wchar_t SERVICE_IMAGE_SHA[]=L"{0}", PRIOR_SERVICE_SHA[]=L"{1}", ADDITIONAL_PRIOR_SERVICE_SHA[]=L"{2}", LEGACY_PRIOR_SERVICE_SHA[]=L"{3}";' -f $imageHash,$priorHash,$additionalPriorHash,$legacyHash)
 ) -join "`r`n"
 [IO.File]::WriteAllText((Join-Path $stage 'payload.h'),$header,$utf8)
 $resources=@('101 RCDATA "AppPayload.exe"','102 RCDATA "ServicePayload.exe"')
@@ -148,6 +153,7 @@ try {
         serviceSha256=$imageHash
         priorServiceSha256=$priorHash
         additionalPriorServiceSha256=$additionalPriorHash
+        legacyPriorServiceSha256=$legacyHash
         signature=(Get-AuthenticodeSignature -LiteralPath $output).Status.ToString()
         testBuild=[bool]$appReceipt.testBuild
         testAppId=$appReceipt.testAppId

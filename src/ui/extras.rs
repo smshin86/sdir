@@ -613,12 +613,12 @@ pub(super) fn tree_follow_tick(mut model: Signal<AppModel>, bridge: &Bridge) {
     {
         let s = model.read();
         let current = sdir::tree::tree_key(s.path());
-        let seen = s
-            .tree_seen
-            .as_ref()
-            .map(|path| sdir::tree::tree_key(path.clone()));
-        let follow = s.tree_follow && seen.as_ref() != Some(&current);
-        if !s.tree.open || (!follow && (s.tree.pending.is_some() || s.tree_tasks.is_empty())) {
+        let follow = s.tree_follow && s.tree_seen.as_ref() != Some(&current);
+        if !s.tree.open
+            || (!follow
+                && (s.tree.pending.is_some()
+                    || (s.tree_follow_target.is_none() && s.tree_tasks.is_empty())))
+        {
             return;
         }
     }
@@ -628,55 +628,72 @@ pub(super) fn tree_follow_tick(mut model: Signal<AppModel>, bridge: &Bridge) {
             return;
         }
         let current = sdir::tree::tree_key(s.path());
-        let seen = s
-            .tree_seen
-            .as_ref()
-            .map(|path| sdir::tree::tree_key(path.clone()));
-        if s.tree_follow && seen.as_ref() != Some(&current) {
-            if s.tree_pending_auto && s.tree.pending.is_some() {
+        if s.tree_follow && s.tree_seen.as_ref() != Some(&current) {
+            if s.cancel_tree_follow() {
                 bridge.tree.cancel();
-                s.tree.pending = None;
             }
             s.tree_seen = Some(current.clone());
             s.tree_cursor = Some(current.clone());
-            s.tree_tasks.push_front((current, false));
-            while s.tree_tasks.len() > 65 {
-                s.tree_tasks.pop_back();
-            }
+            s.tree.retain_followed_ancestors(&current);
+            s.tree_follow_target = Some(current);
         }
         if s.tree.pending.is_some() {
             return;
         }
-        let Some((path, expand)) = s.tree_tasks.front().cloned() else {
+        let following = s.tree_follow_target.is_some();
+        let Some((path, expand)) = s
+            .tree_follow_target
+            .clone()
+            .map(|path| (path, false))
+            .or_else(|| s.tree_tasks.front().cloned())
+        else {
             return;
         };
-        let path = sdir::tree::tree_key(path);
-        if let Some((queued, _)) = s.tree_tasks.front_mut() {
-            *queued = path.clone();
-        }
-        let (next, done) = s.tree.follow_step(&path, expand);
+        let (next, done) = if following {
+            s.tree.follow_current_step(&path)
+        } else {
+            s.tree.follow_step(&path, expand)
+        };
         if done {
-            s.tree_tasks.pop_front();
-            s.dirty();
-            let rows = s.tree.rows();
-            if let Some(index) = rows
-                .iter()
-                .position(|r| r.path == path && r.message.is_none())
-            {
+            if following {
+                s.tree_follow_target = None;
+            } else {
+                s.tree_tasks.pop_front();
+                s.dirty();
+            }
+            if !expand {
+                let Ok(path) = serde_json::to_string(&path.display()) else {
+                    return;
+                };
                 let _ = document::eval(&format!(
-                    "requestAnimationFrame(()=>{{const t=document.querySelector('.drive-tree');if(t){{t.scrollTop=Math.max(0,{index}*28-t.clientHeight/2);}}}})"
+                    "requestAnimationFrame(()=>{{
+                        const tree = document.querySelector('.drive-tree');
+                        if (!tree || tree.dataset.focusedPath !== {path}
+                            || ({following} && !document.querySelector('.tree-follow input')?.checked)) return;
+                        const id = tree.getAttribute('aria-activedescendant');
+                        if (!id?.startsWith('tree-node-')) return;
+                        const row = document.getElementById(id);
+                        const top = row?.dataset.treePath === {path}
+                            ? row.getBoundingClientRect().top - tree.getBoundingClientRect().top + tree.scrollTop
+                            : Number(id.slice('tree-node-'.length)) * 28;
+                        if (top < tree.scrollTop) tree.scrollTop = top;
+                        else if (top + 28 > tree.scrollTop + tree.clientHeight)
+                            tree.scrollTop = top + 28 - tree.clientHeight;
+                    }})"
                 ));
             }
         }
-        next.map(|path| {
-            let id = s.tree.begin(&path).unwrap();
-            s.tree_pending_auto = true;
-            s.dirty();
-            Request::Tree {
+        next.and_then(|path| {
+            let id = s.tree.begin_reveal(&path)?;
+            s.tree_pending_follow = following;
+            if !following {
+                s.dirty();
+            }
+            Some(Request::Tree {
                 id,
                 path,
                 hidden: s.show_hidden,
-            }
+            })
         })
     };
     if let Some(request) = next {

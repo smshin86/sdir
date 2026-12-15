@@ -1,6 +1,6 @@
 # Windows 자동 업데이트
 
-설치형 SDIR은 [SDIR 배포 저장소](https://github.com/smshin86/sdir-releases/releases)에서 새 버전을 확인합니다. 설정에서 즉시 확인하거나 자동 확인을 끌 수 있습니다. 다운로드와 검증이 끝나면 **설치하고 다시 시작**을 실행합니다. 설정 저장에 실패하거나 파일 작업이 진행 중이면 설치 시작을 보류합니다. 기존 0.6.5까지 사용 중인 PC에서는 새 배포 주소가 들어 있는 0.6.6 통합 EXE를 한 번 직접 실행합니다. 포터블은 별도의 ZIP 배포 절차를 사용합니다.
+설치형 SDIR은 [SDIR 배포 저장소](https://github.com/smshin86/sdir-releases/releases)에서 새 버전을 확인합니다. 설정에서 즉시 확인하거나 자동 확인을 끌 수 있습니다. 다운로드와 검증이 끝나면 **설치하고 다시 시작**을 실행합니다. 설정 저장에 실패하거나 파일 작업이 진행 중이면 설치 시작을 보류합니다. 기존 0.6.5까지 사용 중인 PC에서는 새 배포 주소가 들어 있는 최신 통합 EXE를 한 번 직접 실행합니다. 포터블은 별도의 ZIP 배포 절차를 사용합니다.
 
 같은 통합 EXE를 처음 실행하는 PC에서는 설치 마법사에서 색인 서비스 포함 여부를 선택할 수 있습니다. 서비스 포함이 기본값입니다. 기존 설치에서 통합 EXE를 실행하면 기존 설정과 색인 서비스 사용 여부를 유지하며 업데이트합니다.
 
@@ -12,7 +12,7 @@
 
 ## GitHub에서 빌드
 
-배포 저장소 Actions에서 **Build Windows installer**를 실행합니다. 소스 커밋의 전체 SHA와 이전 색인 서비스의 검증된 SHA-256을 입력합니다. GitHub의 Windows 러너에서 Rust 테스트와 Inno Setup 패키징이 실행됩니다. 설치 EXE, 빌드 기록, 포터블 ZIP은 실행의 `sdir-windows` 산출물에서 받습니다.
+배포 저장소 Actions에서 **Build Windows installer**를 실행합니다. 소스 커밋의 전체 SHA와 이전 색인 서비스의 검증된 SHA-256을 입력합니다. 0.6.7 빌드는 0.6.6과 0.6.5 색인 서비스의 해시를 사용합니다. 0.6.3의 해시는 소스에 고정되어 있습니다. GitHub의 Windows 러너에서 Rust 테스트와 Inno Setup 패키징이 실행됩니다. 설치 EXE, 빌드 기록, 포터블 ZIP은 실행의 `sdir-windows` 산출물에서 받습니다.
 
 `stage_draft`를 선택하면 소스의 `main`에 합쳐진 커밋으로 빌드한 뒤 새 초안을 만들고 모바일 승인 작업을 요청합니다. 배포할 파일의 신규 설치와 업그레이드 검증을 마치려면 먼저 빌드 산출물을 받아 검사하고, 검증한 파일을 아래의 초안 절차로 올립니다. 같은 버전의 초안이 있으면 워크플로는 업로드를 중단합니다.
 
@@ -21,10 +21,10 @@
 커밋한 릴리스 소스에서 로컬로 빌드할 때는 같은 공개 키를 `SDIR_UPDATE_PUBLIC_KEY`로 설정합니다. 아래 출력 위치는 예시입니다.
 
 ```powershell
-.\scripts\build-windows-update.ps1 -OutputDirectory .\dist\update-0.6.6 `
+.\scripts\build-windows-update.ps1 -OutputDirectory .\dist\update-0.6.7 `
   -CompilerMetadataPath E:\build-tools\compiler.json `
-  -PreviousServiceExecutable E:\verified-0.6.5\SDIRIndexService.exe `
-  -AdditionalPreviousServiceExecutable E:\verified-0.6.3\SDIRIndexService.exe
+  -PreviousServiceExecutable E:\verified-0.6.6\SDIRIndexService.exe `
+  -AdditionalPreviousServiceExecutable E:\verified-0.6.5\SDIRIndexService.exe
 ```
 
 이 명령은 Windows 테스트를 실행하고 앱과 서비스, 포터블 ZIP, 통합 EXE를 준비합니다. 깨끗한 일반 사용자 Windows에서 통합 EXE 그대로 신규 설치와 업그레이드를 검사합니다. 앱 전용과 색인 서비스 동반 설치, 실행 중 작업, 설정 저장 실패, 관리자 인증 취소, 검색 연결과 색인 복원을 확인합니다. 검증 결과를 릴리스 노트에 남깁니다.
@@ -32,7 +32,7 @@
 ## 배포 초안과 모바일 승인
 
 ```powershell
-.\scripts\stage-windows-update.ps1 -Installer .\dist\update-0.6.6\SDIR-windows-x64-setup-0.6.6.exe `
+.\scripts\stage-windows-update.ps1 -Installer .\dist\update-0.6.7\SDIR-windows-x64-setup-0.6.7.exe `
   -NotesFile .\release-notes.md -DraftOnly
 ```
 

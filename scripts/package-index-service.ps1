@@ -14,6 +14,8 @@ if ((Split-Path $payload -Leaf) -ine 'SDIRIndexService.exe') {
     throw 'Use the compiled SDIRIndexService.exe payload.'
 }
 $iss = Join-Path $repo 'packaging\windows-index-service\SDIRIndex.iss'
+$legacy = (Get-Content -LiteralPath (Join-Path (Split-Path -Parent $iss) 'legacy-0.6.3.sha256') -Raw).Trim()
+if ($legacy -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid legacy SDIR 0.6.3 service SHA-256.' }
 if (-not $CompilerMetadataPath) { $CompilerMetadataPath = Join-Path $repo 'docs\task-id\windows-installer\compiler.json' }
 $pin = Get-Content -Raw -LiteralPath $CompilerMetadataPath | ConvertFrom-Json
 if ($pin.version -ne '6.7.4') { throw 'Unexpected configured compiler version.' }
@@ -29,7 +31,7 @@ New-Item -Path $destination -ItemType Directory -Force | Out-Null
 $expected = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
 $prior=$PreviousServiceSha256
 $priorPath=''
-$defines=@(('/DServiceExecutable='+$payload),('/DServiceSha256='+$expected))
+$defines=@(('/DServiceExecutable='+$payload),('/DServiceSha256='+$expected),('/DLegacyPriorServiceSha256='+$legacy))
 if ($PreviousServiceExecutable) {
     if ($prior) { throw 'Supply either the previous service executable or its verified SHA-256.' }
     $priorPath=(Resolve-Path -LiteralPath $PreviousServiceExecutable).Path
@@ -65,6 +67,7 @@ if ($after -cne $expected) { throw 'The service executable changed during packag
 if ($priorPath -and ((Get-FileHash -LiteralPath $priorPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $prior)) { throw 'The prior release changed during packaging.' }
 if ($additionalPath -and ((Get-FileHash -LiteralPath $additionalPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $additionalPrior)) { throw 'The additional prior release changed during packaging.' }
 @{
+    legacyPriorServiceSha256=$legacy
     additionalPriorServiceSha256=$additionalPrior
     priorServiceSha256=$prior
     setupSha256=(Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()

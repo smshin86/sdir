@@ -199,7 +199,7 @@ ServiceState serviceState(const std::wstring& sid, bool waitForPrior=false) {
        registryNumber(imageKey,L"Type")!=SERVICE_WIN32_OWN_PROCESS) return ServiceState::conflict;
     const auto hash=fileHash(image);
     if(hash==SERVICE_IMAGE_SHA)return ServiceState::current;
-    if(!hash.empty()&&(hash==PRIOR_SERVICE_SHA||hash==ADDITIONAL_PRIOR_SERVICE_SHA)){
+    if(!hash.empty()&&(hash==PRIOR_SERVICE_SHA||hash==ADDITIONAL_PRIOR_SERVICE_SHA||hash==LEGACY_PRIOR_SERVICE_SHA)){
         if(waitForPrior){
             for(int attempt=0;attempt<48&&status.dwCurrentState!=SERVICE_STOPPED;++attempt){
                 Sleep(250);
