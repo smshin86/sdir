@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory=$true)][string]$CompilerMetadataPath,
     [string]$PreviousAppReceipt,
     [string]$PreviousServiceExecutable,
-    [string]$AdditionalPreviousServiceExecutable
+    [string]$AdditionalPreviousServiceExecutable,
+    [string]$PreviousServiceSha256,
+    [string]$AdditionalPreviousServiceSha256
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -65,6 +67,8 @@ Invoke-Packager 'package-installer.ps1' $appArgs
 $prior = @()
 if ($PreviousServiceExecutable) { $prior += @('-PreviousServiceExecutable', (Resolve-Path -LiteralPath $PreviousServiceExecutable).Path) }
 if ($AdditionalPreviousServiceExecutable) { $prior += @('-AdditionalPreviousServiceExecutable', (Resolve-Path -LiteralPath $AdditionalPreviousServiceExecutable).Path) }
+if ($PreviousServiceSha256) { $prior += @('-PreviousServiceSha256', $PreviousServiceSha256) }
+if ($AdditionalPreviousServiceSha256) { $prior += @('-AdditionalPreviousServiceSha256', $AdditionalPreviousServiceSha256) }
 Invoke-Packager 'package-index-service.ps1' (@('-ServiceExecutable', $service, '-OutputDirectory', $output, '-CompilerMetadataPath', $compiler) + $prior)
 $installer = Join-Path $output "SDIR-windows-x64-setup-$version.exe"
 Invoke-Packager 'package-combined-installer.ps1' (@('-AppSetup', $appSetup, '-ServiceSetup', (Join-Path $output 'SDIR-windows-x64-index-service-setup.exe'),

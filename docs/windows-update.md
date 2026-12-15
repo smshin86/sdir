@@ -6,11 +6,19 @@
 
 ## 배포 준비
 
-- 소스 저장소는 `smshin86/sdir`입니다. `packaging/github-release/windows-release.yml`을 `smshin86/sdir-releases`의 `.github/workflows/windows-release.yml`로 배포합니다. 배포 저장소의 `updater-signing` 환경에서 사용자를 필수 승인자로 지정하고 실행 브랜치를 `main`으로 제한합니다. 서명 작업은 빌드 기록의 소스 커밋이 소스 저장소의 `main` 이력에 있는지 확인합니다.
-- SDIR 전용 Ed25519 키의 비공개 PEM을 환경 secret `SDIR_UPDATE_SIGNING_KEY`에 저장합니다. 공개 키의 원시 32바이트를 소문자 16진수로 인코딩해 환경 변수 `SDIR_UPDATE_PUBLIC_KEY`와 Windows 빌드 환경에 같은 값으로 설정합니다. `openssl pkey -pubout -outform DER`의 Ed25519 출력은 `302a300506032b6570032100` 뒤에 공개 키가 이어집니다. 기존 배포 앱이 이 키를 내장하므로 키를 바꿀 때는 별도의 키 전환 배포가 필요합니다.
+- 소스 저장소는 `smshin86/sdir`입니다. `packaging/github-release/`의 워크플로는 `smshin86/sdir-releases`의 `.github/workflows/`에서 실행합니다. 배포 저장소의 `updater-signing` 환경에서 사용자를 필수 승인자로 지정하고 실행 브랜치를 `main`으로 제한합니다. 서명 작업은 빌드 기록의 소스 커밋이 소스 저장소의 `main` 이력에 있는지 확인합니다.
+- SDIR 전용 Ed25519 키의 비공개 PEM을 환경 secret `SDIR_UPDATE_SIGNING_KEY`에 저장합니다. 공개 키의 원시 32바이트를 소문자 16진수로 인코딩해 배포 저장소와 승인 환경의 변수 `SDIR_UPDATE_PUBLIC_KEY`에 같은 값으로 설정합니다. `openssl pkey -pubout -outform DER`의 Ed25519 출력은 `302a300506032b6570032100` 뒤에 공개 키가 이어집니다. 기존 배포 앱이 이 키를 내장하므로 키를 바꿀 때는 별도의 키 전환 배포가 필요합니다.
 - Inno Setup 6.7.4의 `ISCC.exe` 설치 폴더를 기존 설치 검증의 `compiler.json` 형식으로 지정합니다. MSVC x64 빌드 도구와 Rust를 준비합니다. 기존 서비스 업그레이드를 지원할 버전마다 확인된 `SDIRIndexService.exe`를 빌드 스크립트의 이전 바이너리 인수로 넘깁니다. 이전 앱 파일 목록은 `packaging/windows-installer/previous-inventories.json`에 유지하거나, 검증한 직전 배포본의 `.exe.build.json`을 `-PreviousAppReceipt`로 전달합니다. 파일 목록이 확인된 이전 설치만 덮어써서 복구할 수 있습니다.
 
-커밋한 Windows 릴리스 소스에서 빌드합니다. 아래 출력 위치는 예시입니다.
+## GitHub에서 빌드
+
+배포 저장소 Actions에서 **Build Windows installer**를 실행합니다. 소스 커밋의 전체 SHA와 이전 색인 서비스의 검증된 SHA-256을 입력합니다. GitHub의 Windows 러너에서 Rust 테스트와 Inno Setup 패키징이 실행됩니다. 설치 EXE, 빌드 기록, 포터블 ZIP은 실행의 `sdir-windows` 산출물에서 받습니다.
+
+`stage_draft`를 선택하면 소스의 `main`에 합쳐진 커밋으로 빌드한 뒤 새 초안을 만들고 모바일 승인 작업을 요청합니다. 배포할 파일의 신규 설치와 업그레이드 검증을 마치려면 먼저 빌드 산출물을 받아 검사하고, 검증한 파일을 아래의 초안 절차로 올립니다. 같은 버전의 초안이 있으면 워크플로는 업로드를 중단합니다.
+
+## 로컬 Windows 빌드
+
+커밋한 릴리스 소스에서 로컬로 빌드할 때는 같은 공개 키를 `SDIR_UPDATE_PUBLIC_KEY`로 설정합니다. 아래 출력 위치는 예시입니다.
 
 ```powershell
 .\scripts\build-windows-update.ps1 -OutputDirectory .\dist\update-0.6.6 `
@@ -20,6 +28,8 @@
 ```
 
 이 명령은 Windows 테스트를 실행하고 앱과 서비스, 포터블 ZIP, 통합 EXE를 준비합니다. 깨끗한 일반 사용자 Windows에서 통합 EXE 그대로 신규 설치와 업그레이드를 검사합니다. 앱 전용과 색인 서비스 동반 설치, 실행 중 작업, 설정 저장 실패, 관리자 인증 취소, 검색 연결과 색인 복원을 확인합니다. 검증 결과를 릴리스 노트에 남깁니다.
+
+## 배포 초안과 모바일 승인
 
 ```powershell
 .\scripts\stage-windows-update.ps1 -Installer .\dist\update-0.6.6\SDIR-windows-x64-setup-0.6.6.exe `

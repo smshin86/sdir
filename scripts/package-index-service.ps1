@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
     [string]$PreviousServiceExecutable,
     [string]$AdditionalPreviousServiceExecutable,
-    [string]$CompilerMetadataPath
+    [string]$CompilerMetadataPath,
+    [string]$PreviousServiceSha256,
+    [string]$AdditionalPreviousServiceSha256
 )
 $ErrorActionPreference='Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -25,23 +27,31 @@ if ((Test-Path -LiteralPath $setup) -or (Test-Path -LiteralPath $receipt)) {
 }
 New-Item -Path $destination -ItemType Directory -Force | Out-Null
 $expected = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
-$prior=''
+$prior=$PreviousServiceSha256
 $priorPath=''
 $defines=@(('/DServiceExecutable='+$payload),('/DServiceSha256='+$expected))
 if ($PreviousServiceExecutable) {
+    if ($prior) { throw 'Supply either the previous service executable or its verified SHA-256.' }
     $priorPath=(Resolve-Path -LiteralPath $PreviousServiceExecutable).Path
     if ((Split-Path $priorPath -Leaf) -ine 'SDIRIndexService.exe') { throw 'Use a verified previous SDIRIndexService.exe release.' }
     $prior=(Get-FileHash -LiteralPath $priorPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($prior -ceq $expected) { throw 'Previous service upgrade payload must differ from the current service binary.' }
+}
+if ($prior) {
+    if ($prior -cnotmatch '^[a-f0-9]{64}$' -or $prior -ceq $expected) { throw 'Invalid previous service SHA-256.' }
     $defines+=('/DPriorServiceSha256='+$prior)
 }
-$additionalPrior=''
+$additionalPrior=$AdditionalPreviousServiceSha256
 $additionalPath=''
 if ($AdditionalPreviousServiceExecutable) {
+    if ($additionalPrior) { throw 'Supply either the additional previous service executable or its verified SHA-256.' }
     $additionalPath=(Resolve-Path -LiteralPath $AdditionalPreviousServiceExecutable).Path
     if ((Split-Path $additionalPath -Leaf) -ine 'SDIRIndexService.exe') { throw 'Use a verified previous SDIRIndexService.exe release.' }
     $additionalPrior=(Get-FileHash -LiteralPath $additionalPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($additionalPrior -ceq $expected -or $additionalPrior -ceq $prior) { throw 'Previous service payloads must be distinct.' }
+}
+if ($additionalPrior) {
+    if ($additionalPrior -cnotmatch '^[a-f0-9]{64}$' -or $additionalPrior -ceq $expected -or $additionalPrior -ceq $prior) {
+        throw 'Invalid additional previous service SHA-256.'
+    }
     $defines+=('/DAdditionalPriorServiceSha256='+$additionalPrior)
 }
 $ErrorActionPreference='Continue'

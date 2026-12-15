@@ -5,7 +5,9 @@ param(
     [Parameter(Mandatory=$true)][string]$ServiceExecutable,
     [string]$OutputPath,
     [string]$PreviousServiceExecutable,
-    [string]$AdditionalPreviousServiceExecutable
+    [string]$AdditionalPreviousServiceExecutable,
+    [string]$PreviousServiceSha256,
+    [string]$AdditionalPreviousServiceSha256
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -27,11 +29,19 @@ if ($appImageHash -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid embedded applica
 if ($appHash -cne $appReceipt.setupSha256 -or $serviceHash -cne $serviceReceipt.setupSha256 -or $imageHash -cne $serviceReceipt.serviceSha256) {
     throw 'The build receipt and an embedded setup or service executable differ.'
 }
-$priorHash=''
-if ($PreviousServiceExecutable) { $priorHash=Hash (Full $PreviousServiceExecutable) }
+$priorHash=$PreviousServiceSha256
+if ($PreviousServiceExecutable) {
+    if ($priorHash) { throw 'Supply either the previous service executable or its verified SHA-256.' }
+    $priorHash=Hash (Full $PreviousServiceExecutable)
+}
+if ($priorHash -and $priorHash -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid previous service SHA-256.' }
 if ($priorHash -cne $serviceReceipt.priorServiceSha256) { throw 'The embedded service installer and combined installer must pin the same previous release.' }
-$additionalPriorHash=''
-if ($AdditionalPreviousServiceExecutable) { $additionalPriorHash=Hash (Full $AdditionalPreviousServiceExecutable) }
+$additionalPriorHash=$AdditionalPreviousServiceSha256
+if ($AdditionalPreviousServiceExecutable) {
+    if ($additionalPriorHash) { throw 'Supply either the additional previous service executable or its verified SHA-256.' }
+    $additionalPriorHash=Hash (Full $AdditionalPreviousServiceExecutable)
+}
+if ($additionalPriorHash -and $additionalPriorHash -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid additional previous service SHA-256.' }
 $additionalReceipt=$serviceReceipt.PSObject.Properties['additionalPriorServiceSha256']
 $additionalExpected=if ($additionalReceipt) { [string]$additionalReceipt.Value } else { '' }
 if ($additionalPriorHash -cne $additionalExpected) { throw 'The embedded service installer and combined installer must pin the same additional prior release.' }
