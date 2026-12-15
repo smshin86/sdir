@@ -384,6 +384,102 @@
           "sha256": "9151a1b3b38555d92eae2e6cc4e73ed1760d0f60d538ef0e9ccd566560927cd6"
         }
       ]
+    },
+    {
+      "id": "production-1d79a545997ce095-v1",
+      "version": "0.6.5",
+      "files": [
+        {
+          "destination": "README-portable-reference.md",
+          "bytes": 25233,
+          "sha256": "b9afc14f970e32440034f4e075977f0fc5891072a9385cf988b26cf6f05c330f"
+        },
+        {
+          "destination": "THIRD_PARTY_NOTICES.md",
+          "bytes": 1675,
+          "sha256": "ccdbe84b58802cf532aa1f8844df19bf0c1cbe6905cdcebd6aff395df9f7fc63"
+        },
+        {
+          "destination": "THIRD_PARTY_LICENSES.txt",
+          "bytes": 2805927,
+          "sha256": "f94e6f6a7946424d97e05a641fe88dff062a103b8db69b7b10b58bd8a23a6905"
+        },
+        {
+          "destination": "Cargo.lock",
+          "bytes": 146193,
+          "sha256": "b3b9c864989431ae4bc9e8b2c39c402e41c612e16f255b23c147e35520044b1f"
+        },
+        {
+          "destination": "check-runtime.ps1",
+          "bytes": 1194,
+          "sha256": "50c8ea83a2edcce2e81a945ffd9723368e03cad12a8e703b6bf435bd164030a0"
+        },
+        {
+          "destination": "Start-SDIR.cmd",
+          "bytes": 141,
+          "sha256": "3098fd93692a71ccf2023b86e9170bdebc518bcaca1aacc8308b957a80c0414a"
+        },
+        {
+          "destination": "docs/user-journeys.md",
+          "bytes": 27990,
+          "sha256": "af93fb9820368287455b1e74d37591a275d2e7e2199e384b9ded75f05035ab5c"
+        },
+        {
+          "destination": "docs/verification.md",
+          "bytes": 51086,
+          "sha256": "63bb15ddec3e2eda16af42f1edac9d2e6e748e84f09dd1a3f842ef8ace378a29"
+        },
+        {
+          "destination": "docs/reference-features.md",
+          "bytes": 4325,
+          "sha256": "ef32f3d5872227397ab2e37ca22a1cbcc800f891a533203a7ecda1e6e547e62d"
+        },
+        {
+          "destination": "docs/distribution-portable-reference.md",
+          "bytes": 3299,
+          "sha256": "f8d005ea09e7d9e53c74f37b9b145b23f0a025038d80c82d0329d18da9e8f09f"
+        },
+        {
+          "destination": "docs/shortcuts.md",
+          "bytes": 4051,
+          "sha256": "4cb01f4c5621437a83b42c0f84265c7742a943c384ee536853a659631d9e0547"
+        },
+        {
+          "destination": "docs/remaining-features.md",
+          "bytes": 3335,
+          "sha256": "abf733ac81732ea8299e35f097f793202b6d2d65b5ef1d3572fbc07fc48a1313"
+        },
+        {
+          "destination": "docs/test-summary.md",
+          "bytes": 2832,
+          "sha256": "3ef163a8c8c1a1bc8c6101a15655dd8c113c8ab0e2e8d62336ab1c7c8da43b3a"
+        },
+        {
+          "destination": "docs/performance-improvement.md",
+          "bytes": 3811,
+          "sha256": "c4b36975f2e6f06bd278e7b1190b24eba8f88840b543b6780dd9621103e5c21b"
+        },
+        {
+          "destination": "docs/performance-comparison.md",
+          "bytes": 8758,
+          "sha256": "e5e196c1116526a01f8afe261e43dc4344185805e05b7b9733f0acf0acd055ba"
+        },
+        {
+          "destination": "docs/development-storage.md",
+          "bytes": 1967,
+          "sha256": "b938c69c9c7b57262af71102634fa6f501c8a7365c43428e7da3bdef564a7eae"
+        },
+        {
+          "destination": "docs/everything-analysis.md",
+          "bytes": 7539,
+          "sha256": "a91a36b7762edf6ed058df385e3a7e6b7f8f2bcaf2b01da8d43874178a596813"
+        },
+        {
+          "destination": "SDIR.exe",
+          "bytes": 14928896,
+          "sha256": "1d79a545997ce0957d08799222b0d02d4fff016e85b3ca0cb8c15666571876e7"
+        }
+      ]
     }
   ]
 }

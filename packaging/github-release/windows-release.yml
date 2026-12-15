@@ -12,6 +12,10 @@ on:
         description: SHA-256 of the installer already uploaded to the draft release
         required: true
         type: string
+      source_commit:
+        description: Full commit SHA from the SDIR source repository build receipt
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -22,7 +26,7 @@ concurrency:
 
 jobs:
   sign-and-publish:
-    if: github.repository == 'smshin86/sdir' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.repository == 'smshin86/sdir-releases' && github.ref == 'refs/heads/main'
     environment: updater-signing
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -34,16 +38,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           DIGEST: ${{ inputs.sha256 }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
           PUBLIC_KEY: ${{ vars.SDIR_UPDATE_PUBLIC_KEY }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
-          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ && "$PUBLIC_KEY" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ && "$PUBLIC_KEY" =~ ^[a-f0-9]{64}$ && "$SOURCE_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          source_status=$(gh api "repos/smshin86/sdir/compare/$SOURCE_COMMIT...main" --jq .status)
+          [[ "$source_status" == identical || "$source_status" == ahead ]]
           tag="v$VERSION"
           name="SDIR-windows-x64-setup-$VERSION.exe"
           draft=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,assets,targetCommitish)
           jq -e --arg name "$name" '
-            .isDraft and ([.assets[].name] | contains([$name, ($name + ".build.json")]))
+            .isDraft and .targetCommitish == "main" and ([.assets[].name] | contains([$name, ($name + ".build.json")]))
             and ([.assets[].name] - [$name, ($name + ".build.json"), ($name + ".sha256"), "latest.json", "latest.json.sig"] | length == 0)' <<<"$draft"
           latest=$(gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft,isPrerelease \
             --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName' | sort -V | tail -1)
@@ -56,12 +63,11 @@ jobs:
           printf '%s  %s\n' "$DIGEST" "$name" | sha256sum --check --strict -
           size=$(stat -c %s "$name")
           (( size > 0 && size <= 67108864 ))
-          target=$(jq -r .targetCommitish <<<"$draft")
-          jq -e --arg v "$VERSION" --arg sha "$DIGEST" --arg key "$PUBLIC_KEY" --arg target "$target" --argjson size "$size" '
+          jq -e --arg v "$VERSION" --arg sha "$DIGEST" --arg key "$PUBLIC_KEY" --arg source "$SOURCE_COMMIT" --argjson size "$size" '
             .artifactKind == "combined-windows-installer" and .appVersion == $v and .setupSha256 == $sha and .setupBytes == $size
             and .updatePublicKey == $key and .testBuild == false and .resourceVerificationExitCode == 0
             and (.activeInventoryId | test("^production-[a-f0-9]{16}-v1$")) and (.payloadInventory | length == 18)
-            and (.sourceCommit | test("^[a-f0-9]{40}$")) and .sourceCommit == $target' "$name.build.json"
+            and .sourceCommit == $source' "$name.build.json"
           jq -cn --arg version "$VERSION" --arg sha "$DIGEST" --argjson bytes "$size" '
             {schema:1, platform:"windows-x64-setup", version:$version, bytes:$bytes, sha256:$sha}' > latest.json
           printf '%s  %s\n' "$DIGEST" "$name" > "$name.sha256"

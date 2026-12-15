@@ -2,10 +2,12 @@
 param(
     [Parameter(Mandatory=$true)][string]$Installer,
     [Parameter(Mandatory=$true)][string]$NotesFile,
-    [switch]$Stage
+    [switch]$Stage,
+    [switch]$DraftOnly
 )
 $ErrorActionPreference = 'Stop'
-$repo = 'smshin86/sdir'
+$repo = 'smshin86/sdir-releases'
+if ($Stage -and $DraftOnly) { throw 'Choose -Stage or -DraftOnly.' }
 $exe = (Resolve-Path -LiteralPath $Installer).Path
 $notes = (Resolve-Path -LiteralPath $NotesFile).Path
 $receiptPath = $exe + '.build.json'
@@ -24,7 +26,7 @@ if ($receipt.artifactKind -cne 'combined-windows-installer' -or $receipt.appVers
 }
 $tag = "v$version"
 Write-Output "SDIR $version SHA-256 $digest"
-if (-not $Stage) { return }
+if (-not ($Stage -or $DraftOnly)) { return }
 
 $hasWindowsGh = [bool](Get-Command gh.exe -ErrorAction SilentlyContinue)
 function Invoke-RepoGh([string[]]$Arguments) {
@@ -41,11 +43,17 @@ if (-not $hasWindowsGh) {
 $settings = Invoke-RepoGh @('api', "repos/$repo/environments/updater-signing")
 if ($LASTEXITCODE -ne 0) { throw 'Configure the updater-signing environment and its required reviewer first.' }
 $environment = $settings | ConvertFrom-Json
-if (-not ($environment.protection_rules | Where-Object { $_.type -eq 'required_reviewers' -and $_.reviewers.Count -gt 0 })) {
-    throw 'The updater-signing environment needs a required reviewer.'
+if ($environment.can_admins_bypass -ne $false -or
+    -not ($environment.protection_rules | Where-Object { $_.type -eq 'required_reviewers' -and $_.reviewers.Count -gt 0 })) {
+    throw 'The updater-signing environment needs a required reviewer and administrator bypass disabled.'
 }
-Invoke-RepoGh @('release','create',$tag,$exe,$receiptPath,'--repo',$repo,'--draft','--target',$receipt.sourceCommit,'--title',"SDIR $version",'--notes-file',$notes)
+$configuredKey = Invoke-RepoGh @('api', "repos/$repo/environments/updater-signing/variables/SDIR_UPDATE_PUBLIC_KEY", '--jq', '.value')
+if ($LASTEXITCODE -ne 0 -or $configuredKey -cne $receipt.updatePublicKey) {
+    throw 'The build public key does not match the release signing environment.'
+}
+Invoke-RepoGh @('release','create',$tag,$exe,$receiptPath,'--repo',$repo,'--draft','--target','main','--title',"SDIR $version",'--notes-file',$notes)
 if ($LASTEXITCODE -ne 0) { throw 'Release staging failed.' }
-Invoke-RepoGh @('workflow','run','windows-release.yml','--repo',$repo,'-f',"version=$version",'-f',"sha256=$digest")
-if ($LASTEXITCODE -ne 0) { throw 'The draft is staged. Dispatch windows-release.yml with the displayed version and digest to continue.' }
+if ($DraftOnly) { return }
+Invoke-RepoGh @('workflow','run','windows-release.yml','--repo',$repo,'--ref','main','-f',"version=$version",'-f',"sha256=$digest",'-f',"source_commit=$($receipt.sourceCommit)")
+if ($LASTEXITCODE -ne 0) { throw 'The draft is staged. Dispatch windows-release.yml with the version, digest, and build receipt source commit to continue.' }
 Write-Output "https://github.com/$repo/actions/workflows/windows-release.yml"

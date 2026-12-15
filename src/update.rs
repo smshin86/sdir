@@ -8,7 +8,7 @@ use std::io::{self, Read, Write};
 
 const MAX_MANIFEST: usize = 16 * 1024;
 const MAX_INSTALLER: u64 = 64 * 1024 * 1024;
-const RELEASES: &str = "https://github.com/smshin86/sdir/releases";
+const RELEASES: &str = "https://github.com/smshin86/sdir-releases/releases";
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
