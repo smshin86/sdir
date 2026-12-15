@@ -48,13 +48,30 @@ std::wstring programFiles() {
     return result;
 }
 
-std::wstring installedApp() {
+std::wstring installRoot() {
     PWSTR path = nullptr;
     check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)) && path,
           L"SDIR 설치 위치를 확인하지 못했습니다.");
     std::wstring result(path);
     CoTaskMemFree(path);
-    return result + L"\\Programs\\SDIR\\SDIR.exe";
+    return result + L"\\Programs\\" + APP_ROOT_NAME;
+}
+
+std::wstring installedApp() {
+    return installRoot() + L"\\SDIR.exe";
+}
+
+bool hasRegisteredApp() {
+    wchar_t location[32768]{};
+    DWORD bytes = sizeof(location);
+    const auto status = RegGetValueW(HKEY_CURRENT_USER, APP_UNINSTALL_KEY, L"InstallLocation",
+        RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, location, &bytes);
+    if (status == ERROR_FILE_NOT_FOUND) return false;
+    check(status == ERROR_SUCCESS, L"기존 SDIR 설치 위치를 확인하지 못했습니다.");
+    const auto root = installRoot();
+    check(equals(location, root) || equals(location, root + L"\\"),
+          L"등록된 SDIR 설치 위치가 기본 설치 경로와 일치하지 않습니다.");
+    return true;
 }
 
 bool hasPairedService() {
@@ -377,19 +394,21 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
             previousAppHash=fileHash(installedApp());
             check(!previousAppHash.empty(),
                   L"현재 사용자에게 설치된 SDIR을 확인하지 못했습니다.");
-            service=hasPairedService();
             quiet=true;
             explicitChoice=true;
         }
         check(!quiet||explicitChoice,L"자동 설치에는 설치 범위를 지정해 주세요.");
         Handle installLock(CreateMutexW(nullptr, TRUE, APP_INSTALL_MUTEX));
         check(installLock && GetLastError() != ERROR_ALREADY_EXISTS, L"이미 실행 중인 SDIR 설치를 끝내 주세요.");
+        const bool upgrade = update || hasRegisteredApp();
+        if (update || (upgrade && !explicitChoice)) service = hasPairedService();
         TemporarySetup setup(false,L"SDIR-App-Setup.exe");
         setup.extract(payload(APP_PAYLOAD_ID,APP_SETUP_BYTES,APP_SETUP_SHA),APP_SETUP_SHA);
         std::wstring appArguments=quiet?L"/VERYSILENT /SUPPRESSMSGBOXES /SP- /NORESTART":L"/SP- /NORESTART";
-        if(!explicitChoice)appArguments+=L" /SDIR-INDEX-OPTION=1 /MERGETASKS=indexservice";
+        if(upgrade)appArguments+=L" /SDIR-UPGRADE=1";
+        if(!upgrade&&!explicitChoice)appArguments+=L" /SDIR-INDEX-OPTION=1 /MERGETASKS=indexservice";
         const auto appExit=spawnInstaller(setup,appArguments);
-        if(!explicitChoice&&appExit==APP_ONLY_WIZARD_EXIT)return 0;
+        if(!upgrade&&!explicitChoice&&appExit==APP_ONLY_WIZARD_EXIT)return 0;
         if(appExit!=0){
             if(update){
                 MessageBoxW(nullptr,L"SDIR 앱을 업데이트하지 못했습니다. 실행 중인 파일 작업을 확인하고 다시 시도해 주세요.",L"SDIR 업데이트",MB_OK|MB_ICONWARNING);
@@ -401,7 +420,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
             if(update)restartApp(APP_IMAGE_SHA);
             return 0;
         }
-        const auto state=serviceState(tokenSid(GetCurrentProcess()),update);
+        const auto state=serviceState(tokenSid(GetCurrentProcess()),upgrade);
         if(state==ServiceState::current){
             linkIndexService();
             if(update)restartApp(APP_IMAGE_SHA);

@@ -150,6 +150,12 @@ begin
   Result := ExpandConstant('{param:SDIR-INDEX-OPTION|}') = '1';
 end;
 
+procedure InitializeWizard;
+begin
+  if ExpandConstant('{param:SDIR-UPGRADE|}') = '1' then
+    WizardForm.Caption := AppNameText + ' 업데이트';
+end;
+
 function GetCustomSetupExitCode(): Integer;
 begin
   Result := 0;

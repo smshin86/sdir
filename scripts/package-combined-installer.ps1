@@ -53,9 +53,15 @@ if ((Hash (Join-Path $stage 'AppPayload.exe')) -cne $appHash -or (Hash (Join-Pat
 $appBytes=(Get-Item -LiteralPath $app).Length
 $serviceBytes=(Get-Item -LiteralPath $service).Length
 $appId=if ($appReceipt.testBuild) { [string]$appReceipt.testAppId } else { 'SDIR-PerUser-4E7E0A18-79E0-41C0-97C5-65A10A79B3F4' }
+$appRoot=if ($appReceipt.testBuild) { [string]$appReceipt.testRootName } else { 'SDIR' }
 if ($appId -cnotmatch '^[A-Za-z0-9-]{1,80}$') { throw 'Invalid AppId in application install receipt.' }
+if ($appReceipt.testBuild -and ($appRoot -cnotmatch '^SDIR-UAT-[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' -or $appRoot.EndsWith('.'))) {
+    throw 'Invalid isolated application root in test install receipt.'
+}
 $header=@(
  '#pragma once',
+ ('constexpr wchar_t APP_ROOT_NAME[]=L"{0}";' -f $appRoot),
+ ('constexpr wchar_t APP_UNINSTALL_KEY[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{0}_is1";' -f $appId),
  ('constexpr wchar_t APP_LINK_KEY[]=L"Software\\SDIR\\Installations\\{0}";' -f $appId),
  ('constexpr wchar_t APP_INSTALL_MUTEX[]=L"Local\\SDIR-InstallBundle-{0}";' -f $appId),
  'constexpr int APP_PAYLOAD_ID=101, SERVICE_PAYLOAD_ID=102;',
