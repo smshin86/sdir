@@ -2,11 +2,19 @@ use crate::model::{FileAction, FileEntry, NativePath};
 use std::{fs, path::Path, time::UNIX_EPOCH};
 
 pub fn entry(path: &Path) -> Result<FileEntry, String> {
+    #[cfg(target_os = "macos")]
+    if path.to_str().is_none() {
+        return Err("이 파일 이름을 UTF-8로 읽을 수 없습니다.".into());
+    }
     let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
     Ok(from_metadata(path, metadata))
 }
 /// Windows ReadDir already carries this metadata: do not reopen every cloud item.
 pub fn directory_entry(item: &fs::DirEntry) -> Result<FileEntry, String> {
+    #[cfg(target_os = "macos")]
+    if item.path().to_str().is_none() {
+        return Err("이 파일 이름을 UTF-8로 읽을 수 없습니다.".into());
+    }
     let metadata = item.metadata().map_err(|e| e.to_string())?;
     Ok(from_metadata(&item.path(), metadata))
 }
@@ -110,6 +118,15 @@ pub fn list_folder(
     Ok(skipped)
 }
 
+#[cfg(target_os = "macos")]
+pub fn validate_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', ':', '\0']) {
+        return Err("파일 이름에 사용할 수 없는 문자가 있습니다.".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn validate_name(name: &str) -> Result<(), String> {
     if name.is_empty()
         || name.encode_utf16().count() > 255
@@ -120,11 +137,10 @@ pub fn validate_name(name: &str) -> Result<(), String> {
     {
         return Err("파일 이름에 사용할 수 없는 문자가 있습니다.".into());
     }
-    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
     if ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+        || stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|suffix| matches!(suffix, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
     {
         return Err("Windows 예약 이름은 사용할 수 없습니다.".into());
     }
@@ -229,16 +245,16 @@ mod tests {
     }
     #[test]
     fn invalid_names_are_rejected() {
-        for n in [
-            "",
-            "..",
-            "../escape",
-            "a\\b",
-            "CON.txt",
-            "LPT1",
-            "trailing.",
-        ] {
-            assert!(validate_name(n).is_err(), "{n}");
+        for name in ["", ".", "..", "../escape", "a\0b"] {
+            assert!(validate_name(name).is_err(), "{name}");
+        }
+        let platform_names = ["a\\b", "CON.txt", "CON .txt", "LPT1", "COM¹.txt", "LPT²", "trailing."];
+        for name in platform_names {
+            assert_eq!(
+                validate_name(name).is_ok(),
+                cfg!(target_os = "macos"),
+                "{name}"
+            );
         }
         assert!(validate_name("보고서 2026.txt").is_ok());
     }

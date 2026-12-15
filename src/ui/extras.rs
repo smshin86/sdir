@@ -11,6 +11,12 @@ pub(super) struct ContextMenu {
     pub keyboard: bool,
     pub tab: Option<usize>,
 }
+#[cfg(target_os = "macos")]
+fn app_window_handle() -> u64 {
+    0
+}
+
+#[cfg(windows)]
 fn app_window_handle() -> u64 {
     use dioxus::desktop::tao::platform::windows::WindowExtWindows;
     dioxus::desktop::window().window.hwnd() as usize as u64
@@ -60,38 +66,44 @@ pub(super) fn open_context(
     let target_tab = s.panes[pane].active;
     let folder = s.panes[pane].tab().path.clone();
     let request = s.interaction;
-    let action = Utility::FolderMenu {
-        request,
-        folder,
-        entries: if background {
-            Vec::new()
-        } else {
-            paths.clone()
-        },
-        owner: app_window_handle(),
-        point: if keyboard {
-            None
-        } else {
-            sdir::utility::screen_cursor_position().ok()
-        },
+    let context = ContextMenu {
+        pane,
+        target_tab,
+        paths,
+        x,
+        y,
+        background,
+        keyboard,
+        tab: None,
     };
-    s.pending_context = Some((
-        request,
-        ContextMenu {
-            pane,
-            target_tab,
-            paths,
-            x,
-            y,
-            background,
-            keyboard,
-            tab: None,
-        },
-    ));
-    s.dirty();
-    drop(s);
-    if let Err(error) = bridge.utility(action.clone()) {
-        finish_context(model, &action, Err(error));
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (bridge, folder, request);
+        s.context = Some(context);
+    }
+    #[cfg(windows)]
+    {
+        let action = Utility::FolderMenu {
+            request,
+            folder,
+            entries: if background {
+                Vec::new()
+            } else {
+                context.paths.clone()
+            },
+            owner: app_window_handle(),
+            point: if keyboard {
+                None
+            } else {
+                sdir::utility::screen_cursor_position().ok()
+            },
+        };
+        s.pending_context = Some((request, context));
+        s.dirty();
+        drop(s);
+        if let Err(error) = bridge.utility(action.clone()) {
+            finish_context(model, &action, Err(error));
+        }
     }
 }
 
@@ -136,12 +148,20 @@ pub(super) fn finish_context(
     {
         return;
     }
-    let active = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-    if active.0 as usize as u64 != *owner {
-        return;
+    #[cfg(windows)]
+    {
+        let active = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        if active.0 as usize as u64 != *owner {
+            return;
+        }
     }
+    #[cfg(target_os = "macos")]
+    let _ = owner;
     match result {
         Ok(Some(sdir::utility::SDIR_MENU_SELECTED)) => state.context = Some(context),
+        Ok(Some(sdir::utility::SDIR_MENU_NEW_FOLDER)) if context.background => {
+            state.dialog = Some(Dialog::NewFolder(folder.clone()));
+        }
         Err(error) => {
             state.notice = error;
             state.context = Some(context);
@@ -287,6 +307,10 @@ fn context_command(mut model: Signal<AppModel>, bridge: &Bridge, command: &str) 
             model.read().panes[c.pane].tabs[c.target_tab].path.clone(),
         )),
         "explorer" => bridge.utility(Utility::Explorer(path)),
+        "properties" if cfg!(target_os = "macos") => {
+            model.write().inspector = Some(Inspector::Details);
+            Ok(())
+        }
         "properties" => {
             let folder = model.read().panes[c.pane].tabs[c.target_tab].path.clone();
             selected_properties(bridge, folder, c.paths)
@@ -442,6 +466,17 @@ pub(super) fn ContextMenuView(mut model: Signal<AppModel>) -> Element {
             ("속성", "properties"),
         ]
     };
+    let entries = entries.into_iter().filter_map(|(label, command)| {
+        if cfg!(target_os = "macos") {
+            match command {
+                "with" | "windows_menu" => return None,
+                "explorer" => return Some(("Finder에서 표시", command)),
+                "properties" => return Some(("정보 보기", command)),
+                _ => {}
+            }
+        }
+        Some((label, command))
+    });
     let menu_label = if c.background {
         "폴더 배경 메뉴"
     } else if c.tab.is_some() {
@@ -578,12 +613,12 @@ pub(super) fn tree_follow_tick(mut model: Signal<AppModel>, bridge: &Bridge) {
     {
         let s = model.read();
         let current = sdir::tree::tree_key(s.path());
-        let seen = s
-            .tree_seen
-            .as_ref()
-            .map(|path| sdir::tree::tree_key(path.clone()));
-        let follow = s.tree_follow && seen.as_ref() != Some(&current);
-        if !s.tree.open || (!follow && (s.tree.pending.is_some() || s.tree_tasks.is_empty())) {
+        let follow = s.tree_follow && s.tree_seen.as_ref() != Some(&current);
+        if !s.tree.open
+            || (!follow
+                && (s.tree.pending.is_some()
+                    || (s.tree_follow_target.is_none() && s.tree_tasks.is_empty())))
+        {
             return;
         }
     }
@@ -593,55 +628,72 @@ pub(super) fn tree_follow_tick(mut model: Signal<AppModel>, bridge: &Bridge) {
             return;
         }
         let current = sdir::tree::tree_key(s.path());
-        let seen = s
-            .tree_seen
-            .as_ref()
-            .map(|path| sdir::tree::tree_key(path.clone()));
-        if s.tree_follow && seen.as_ref() != Some(&current) {
-            if s.tree_pending_auto && s.tree.pending.is_some() {
+        if s.tree_follow && s.tree_seen.as_ref() != Some(&current) {
+            if s.cancel_tree_follow() {
                 bridge.tree.cancel();
-                s.tree.pending = None;
             }
             s.tree_seen = Some(current.clone());
             s.tree_cursor = Some(current.clone());
-            s.tree_tasks.push_front((current, false));
-            while s.tree_tasks.len() > 65 {
-                s.tree_tasks.pop_back();
-            }
+            s.tree.retain_followed_ancestors(&current);
+            s.tree_follow_target = Some(current);
         }
         if s.tree.pending.is_some() {
             return;
         }
-        let Some((path, expand)) = s.tree_tasks.front().cloned() else {
+        let following = s.tree_follow_target.is_some();
+        let Some((path, expand)) = s
+            .tree_follow_target
+            .clone()
+            .map(|path| (path, false))
+            .or_else(|| s.tree_tasks.front().cloned())
+        else {
             return;
         };
-        let path = sdir::tree::tree_key(path);
-        if let Some((queued, _)) = s.tree_tasks.front_mut() {
-            *queued = path.clone();
-        }
-        let (next, done) = s.tree.follow_step(&path, expand);
+        let (next, done) = if following {
+            s.tree.follow_current_step(&path)
+        } else {
+            s.tree.follow_step(&path, expand)
+        };
         if done {
-            s.tree_tasks.pop_front();
-            s.dirty();
-            let rows = s.tree.rows();
-            if let Some(index) = rows
-                .iter()
-                .position(|r| r.path == path && r.message.is_none())
-            {
+            if following {
+                s.tree_follow_target = None;
+            } else {
+                s.tree_tasks.pop_front();
+                s.dirty();
+            }
+            if !expand {
+                let Ok(path) = serde_json::to_string(&path.display()) else {
+                    return;
+                };
                 let _ = document::eval(&format!(
-                    "requestAnimationFrame(()=>{{const t=document.querySelector('.drive-tree');if(t){{t.scrollTop=Math.max(0,{index}*28-t.clientHeight/2);}}}})"
+                    "requestAnimationFrame(()=>{{
+                        const tree = document.querySelector('.drive-tree');
+                        if (!tree || tree.dataset.focusedPath !== {path}
+                            || ({following} && !document.querySelector('.tree-follow input')?.checked)) return;
+                        const id = tree.getAttribute('aria-activedescendant');
+                        if (!id?.startsWith('tree-node-')) return;
+                        const row = document.getElementById(id);
+                        const top = row?.dataset.treePath === {path}
+                            ? row.getBoundingClientRect().top - tree.getBoundingClientRect().top + tree.scrollTop
+                            : Number(id.slice('tree-node-'.length)) * 28;
+                        if (top < tree.scrollTop) tree.scrollTop = top;
+                        else if (top + 28 > tree.scrollTop + tree.clientHeight)
+                            tree.scrollTop = top + 28 - tree.clientHeight;
+                    }})"
                 ));
             }
         }
-        next.map(|path| {
-            let id = s.tree.begin(&path).unwrap();
-            s.tree_pending_auto = true;
-            s.dirty();
-            Request::Tree {
+        next.and_then(|path| {
+            let id = s.tree.begin_reveal(&path)?;
+            s.tree_pending_follow = following;
+            if !following {
+                s.dirty();
+            }
+            Some(Request::Tree {
                 id,
                 path,
                 hidden: s.show_hidden,
-            }
+            })
         })
     };
     if let Some(request) = next {
@@ -782,7 +834,7 @@ pub(super) fn BatchRenameDialog(mut model: Signal<AppModel>) -> Element {
     h2{"이름 일괄 변경 · {b.paths.len()}개"}p{"확장자는 유지됩니다. 바뀔 이름을 미리 확인한 뒤 적용하세요. 충돌이 있으면 실행하지 않습니다."}
     if let Some(common) = common {
         label{class:"batch-fields",span{"공통 이름"},
-            input{class:"batch-field batch-common-name",maxlength:200,initial_value:"{common}",
+            input{class:"batch-field batch-common-name","data-ime-commit":"true",maxlength:200,initial_value:"{common}",
                 onmounted:move |_|{let _=document::eval("document.querySelector('.batch-common-name')?.focus();");},
                 onchange:move |e:FormEvent|change_pattern(model,5,e.value()),
                 onkeydown:move |e:KeyboardEvent| {
@@ -794,7 +846,19 @@ pub(super) fn BatchRenameDialog(mut model: Signal<AppModel>) -> Element {
             }
         }
     } else {
-    div{class:"batch-fields",for (i,label) in ["찾을 글자","바꿀 글자","앞에 추가","뒤에 추가","시작 번호 (선택)"].iter().enumerate(){label{span{"{label}"}input{class:"batch-field","data-field":i,value:"{values[i]}",maxlength:200,oninput:move|e:FormEvent|change_pattern(model,i,e.value())}}}}
+    div{class:"batch-fields",
+        for (i,label) in ["찾을 글자","바꿀 글자","앞에 추가","뒤에 추가","시작 번호 (선택)"].iter().enumerate(){
+            label{span{"{label}"}
+                if i == 4 {
+                    input{class:"batch-field","data-field":i,r#type:"number",min:0,value:"{values[i]}",
+                        oninput:move|e:FormEvent|change_pattern(model,i,e.value())}
+                } else {
+                    input{class:"batch-field","data-ime-commit":"true","data-field":i,initial_value:"{values[i]}",maxlength:200,
+                        onchange:move|e:FormEvent|change_pattern(model,i,e.value())}
+                }
+            }
+        }
+    }
     }
     div{class:"batch-preview",match b.result{Some(Ok(pairs))=>rsx!{for pair in pairs{div{class:"rename-preview",span{"{pair.source.name()}"}span{"→"}strong{"{pair.name}"}}}},Some(Err(e))=>rsx!{p{class:"batch-error","{e}"}},None=>rsx!{p{"미리보기 확인 중…"}}}}
     div{class:"modal-actions",button{class:"batch-cancel",onclick:move |_|close_batch(model,&cancel),"취소"}button{class:"primary batch-apply",disabled:!ready,onclick:move |_|{let pairs=model.read().batch.as_ref().and_then(|b|b.result.as_ref()).and_then(|r|r.as_ref().ok()).cloned();if let Some(pairs)=pairs{let pairs=pairs.into_iter().filter(|p|p.source.name()!=p.name).collect();model.write().batch=None;submit(model,&apply,FileAction::BatchRename{pairs});}},"적용"}}
@@ -860,6 +924,7 @@ pub(super) struct ArmedDrag {
     id: u64,
     source: DropPoint,
     files: Option<DragFiles>,
+    #[cfg(windows)]
     capture: Option<sdir::drag::MouseGesture>,
 }
 
@@ -938,11 +1003,13 @@ impl DropPoint {
 }
 
 pub(super) fn handle_drag(mut model: Signal<AppModel>, bridge: &Arc<Bridge>, message: &str) {
+    #[cfg(windows)]
     use sdir::drag::{CursorWindow, cursor_window};
     let Ok(message) = serde_json::from_str::<DragMessage>(message) else {
         return;
     };
     match message {
+        #[cfg(windows)]
         DragMessage::Arm { id, source } => {
             let owner = app_window_handle();
             let events = {
@@ -1011,6 +1078,21 @@ pub(super) fn handle_drag(mut model: Signal<AppModel>, bridge: &Arc<Bridge>, mes
                     drag.capture = None;
                 }
             });
+        }
+        #[cfg(target_os = "macos")]
+        DragMessage::Arm { id, source } => {
+            let mut state = model.write();
+            if !state.closing
+                && !state.modal_open()
+                && state.job.is_none()
+                && matches!(source.resolve(&state), Some((_, Some(_))))
+            {
+                state.file_drag = Some(ArmedDrag {
+                    id,
+                    source,
+                    files: None,
+                });
+            }
         }
         DragMessage::Begin { id } => {
             let mut state = model.write();
@@ -1089,6 +1171,7 @@ pub(super) fn handle_drag(mut model: Signal<AppModel>, bridge: &Arc<Bridge>, mes
             else {
                 return;
             };
+            #[cfg(windows)]
             if cursor_window(app_window_handle()) != CursorWindow::Own {
                 return;
             }
@@ -1140,7 +1223,7 @@ fn drop_in_app(
             }
         }
     };
-    if alt || (ctrl && shift) {
+    if cfg!(windows) && (alt || (ctrl && shift)) {
         if let Err(error) = bridge.utility(Utility::CreateShortcuts {
             folder: destination,
             paths: files.paths,
@@ -1149,7 +1232,8 @@ fn drop_in_app(
         }
         return;
     }
-    let moving = shift || (!ctrl && sdir::drag::same_volume(&files.folder, &destination));
+    let copying = if cfg!(windows) { ctrl } else { alt };
+    let moving = !copying && (shift || sdir::drag::same_volume(&files.folder, &destination));
     if moving && files.folder == destination {
         return;
     }
@@ -1185,7 +1269,7 @@ fn submit_drop(model: Signal<AppModel>, bridge: &Bridge, pane: usize, action: Fi
     submit_context(model, bridge, action, requested);
 }
 
-pub(super) fn drop_from_windows(
+pub(super) fn drop_external_files(
     model: Signal<AppModel>,
     bridge: &Bridge,
     pane: usize,
@@ -1212,6 +1296,7 @@ pub(super) fn drop_from_windows(
     }
 }
 
+#[cfg(windows)]
 fn start_drag(
     mut model: Signal<AppModel>,
     bridge: &Bridge,
@@ -1383,6 +1468,15 @@ pub(super) fn finish_background(
     if s.panes[pane].generation != r.generation {
         return true;
     }
+    let edit_source = s
+        .inline_rename
+        .as_ref()
+        .filter(|edit| {
+            edit.location.pane == pane
+                && edit.location.generation == r.generation
+                && edit.submitted_job.is_none()
+        })
+        .map(|edit| edit.source.clone());
     let p = &mut s.panes[pane];
     if let Some(e) = error {
         p.finish_preserving_order(
@@ -1414,6 +1508,12 @@ pub(super) fn finish_background(
     t.selection.retain(|p| visible.contains(p));
     t.cursor = t.cursor.take().filter(|p| visible.contains(p));
     t.anchor = t.anchor.take().filter(|p| visible.contains(p));
+    let target_removed =
+        edit_source.is_some_and(|source| !t.entries.iter().any(|entry| entry.path == source));
+    if target_removed {
+        s.inline_rename = None;
+        s.notice = "이름을 바꾸던 항목이 외부에서 이동되었거나 삭제되었습니다.".into();
+    }
 
     s.dirty();
     true

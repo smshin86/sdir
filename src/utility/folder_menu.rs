@@ -13,7 +13,7 @@ use windows::{
             },
             Shell::{
                 CMF_NORMAL, CMIC_MASK_PTINVOKE, CMINVOKECOMMANDINFO, CMINVOKECOMMANDINFOEX,
-                Common::ITEMIDLIST, IContextMenu, IContextMenu2, IContextMenu3, ILFree,
+                Common::ITEMIDLIST, GCS_VERBA, GCS_VERBW, IContextMenu, IContextMenu2, IContextMenu3, ILFree,
                 SEE_MASK_NOASYNC, SEE_MASK_UNICODE, SHGetDesktopFolder, SHParseDisplayName,
             },
             WindowsAndMessaging::{
@@ -26,12 +26,13 @@ use windows::{
             },
         },
     },
-    core::{Error, Interface, PCSTR, PCWSTR, PWSTR, w},
+    core::{Error, Interface, PCSTR, PCWSTR, PSTR, PWSTR, w},
 };
 type AppResult<T> = Result<T, String>;
 const COMMAND_FIRST: u32 = 1;
 const COMMAND_LAST: u32 = 0x7fff;
 const SDIR_COMMAND: u32 = COMMAND_LAST + 1;
+const SDIR_FOLDER_COMMAND: u32 = SDIR_COMMAND + 1;
 
 thread_local! {
     static MENU_HANDLER: RefCell<Option<MenuHandler>> = const { RefCell::new(None) };
@@ -337,6 +338,10 @@ pub(super) fn run(
             .and_then(|()| AppendMenuW(menu.0, MF_STRING, SDIR_COMMAND as usize, w!("SDIR 도구…")))
     }
     .map_err(|error| format!("Windows 메뉴에 SDIR 도구를 추가하지 못했습니다: {error}"))?;
+    if children.is_empty() {
+        unsafe { AppendMenuW(menu.0, MF_STRING, SDIR_FOLDER_COMMAND as usize, w!("SDIR에서 새 폴더 만들기")) }
+            .map_err(|error| format!("Windows 메뉴에 새 폴더 명령을 추가하지 못했습니다: {error}"))?;
+    }
     if unsafe { GetForegroundWindow() } != owner {
         return Err("Windows 메뉴를 열기 전에 다른 창이 활성화됐습니다.".into());
     }
@@ -373,11 +378,41 @@ pub(super) fn run(
     if selected == SDIR_COMMAND {
         return Ok(Some(super::SDIR_MENU_SELECTED));
     }
+    if selected == SDIR_FOLDER_COMMAND && children.is_empty() {
+        return Ok(Some(super::SDIR_MENU_NEW_FOLDER));
+    }
     let Some(command_offset) = selected.checked_sub(COMMAND_FIRST) else {
         return Ok(None);
     };
     if command_offset >= command_count {
         return Ok(None);
+    }
+    if children.is_empty() {
+        let mut verb = [0u16; 64];
+        if unsafe {
+            context.GetCommandString(
+                command_offset as usize,
+                GCS_VERBW,
+                None,
+                PSTR(verb.as_mut_ptr().cast()),
+                verb.len() as u32,
+            )
+        }
+        .is_ok()
+            && verb.split(|&unit| unit == 0).next().is_some_and(|name| {
+                String::from_utf16_lossy(name).eq_ignore_ascii_case("NewFolder")
+            })
+        {
+            return Ok(Some(super::SDIR_MENU_NEW_FOLDER));
+        }
+        let mut verb = [0u8; 64];
+        if unsafe {
+            context.GetCommandString(
+                command_offset as usize, GCS_VERBA, None, PSTR(verb.as_mut_ptr()), verb.len() as u32,
+            )
+        }.is_ok() && verb.split(|&byte| byte == 0).next().is_some_and(|name| name.eq_ignore_ascii_case(b"NewFolder")) {
+            return Ok(Some(super::SDIR_MENU_NEW_FOLDER));
+        }
     }
     let mut invoke = CMINVOKECOMMANDINFOEX::default();
     invoke.cbSize = size_of::<CMINVOKECOMMANDINFOEX>() as u32;

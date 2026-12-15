@@ -1,0 +1,116 @@
+name: Approve Windows update
+run-name: Sign SDIR ${{ inputs.version }} (${{ inputs.sha256 }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version without v
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 of the installer already uploaded to the draft release
+        required: true
+        type: string
+      source_commit:
+        description: Full commit SHA from the SDIR source repository build receipt
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdir-windows-release
+  cancel-in-progress: false
+
+jobs:
+  sign-and-publish:
+    if: github.repository == 'smshin86/sdir-releases' && github.ref == 'refs/heads/main'
+    environment: updater-signing
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch approved draft and verify exact build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ inputs.sha256 }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          PUBLIC_KEY: ${{ vars.SDIR_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ && "$PUBLIC_KEY" =~ ^[a-f0-9]{64}$ && "$SOURCE_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          source_status=$(gh api "repos/smshin86/sdir/compare/$SOURCE_COMMIT...main" --jq .status)
+          [[ "$source_status" == identical || "$source_status" == ahead ]]
+          tag="v$VERSION"
+          name="SDIR-windows-x64-setup-$VERSION.exe"
+          draft=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,assets,targetCommitish)
+          jq -e --arg name "$name" '
+            .isDraft and .targetCommitish == "main" and ([.assets[].name] | contains([$name, ($name + ".build.json")]))
+            and ([.assets[].name] - [$name, ($name + ".build.json"), ($name + ".sha256"), "latest.json", "latest.json.sig"] | length == 0)' <<<"$draft"
+          latest=$(gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft,isPrerelease \
+            --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName' | sort -V | tail -1)
+          if [[ -n "$latest" ]]; then
+            [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$latest" != "$tag" ]]
+            [[ "$(printf '%s\n' "$latest" "$tag" | sort -V | tail -1)" == "$tag" ]]
+          fi
+          cd "$RUNNER_TEMP"
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern "$name" --pattern "$name.build.json"
+          printf '%s  %s\n' "$DIGEST" "$name" | sha256sum --check --strict -
+          size=$(stat -c %s "$name")
+          (( size > 0 && size <= 67108864 ))
+          jq -e --arg v "$VERSION" --arg sha "$DIGEST" --arg key "$PUBLIC_KEY" --arg source "$SOURCE_COMMIT" --argjson size "$size" '
+            .artifactKind == "combined-windows-installer" and .appVersion == $v and .setupSha256 == $sha and .setupBytes == $size
+            and .updatePublicKey == $key and .testBuild == false and .resourceVerificationExitCode == 0
+            and (.activeInventoryId | test("^production-[a-f0-9]{16}-v1$")) and (.payloadInventory | length == 18)
+            and .sourceCommit == $source' "$name.build.json"
+          jq -cn --arg version "$VERSION" --arg sha "$DIGEST" --argjson bytes "$size" '
+            {schema:1, platform:"windows-x64-setup", version:$version, bytes:$bytes, sha256:$sha}' > latest.json
+          printf '%s  %s\n' "$DIGEST" "$name" > "$name.sha256"
+          printf 'SDIR_RELEASE_TAG=%s\nSDIR_RELEASE_FILE=%s\n' "$tag" "$name" >> "$GITHUB_ENV"
+
+      - name: Sign release metadata
+        env:
+          SIGNING_KEY: ${{ secrets.SDIR_UPDATE_SIGNING_KEY }}
+          PUBLIC_KEY: ${{ vars.SDIR_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          openssl pkey -in "$key" -pubout -outform DER -out public.der
+          [[ "$(od -An -v -tx1 public.der | tr -d ' \n')" == "302a300506032b6570032100$PUBLIC_KEY" ]]
+          openssl pkeyutl -sign -rawin -inkey "$key" -in latest.json -out latest.json.sig
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey public.der -in latest.json -sigfile latest.json.sig
+
+      - name: Publish the verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          draft=$(gh release view "$SDIR_RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,assets)
+          jq -e '.isDraft' <<<"$draft"
+          mkdir prior-assets
+          for asset in latest.json latest.json.sig "$SDIR_RELEASE_FILE.sha256"; do
+            if jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset)' <<<"$draft" >/dev/null; then
+              gh release download "$SDIR_RELEASE_TAG" -R "$GITHUB_REPOSITORY" -D prior-assets --pattern "$asset"
+              cmp "$asset" "prior-assets/$asset"
+            else
+              gh release upload "$SDIR_RELEASE_TAG" -R "$GITHUB_REPOSITORY" "$asset"
+            fi
+          done
+          mkdir verify-release
+          gh release download "$SDIR_RELEASE_TAG" -R "$GITHUB_REPOSITORY" -D verify-release \
+            --pattern "$SDIR_RELEASE_FILE" --pattern "$SDIR_RELEASE_FILE.sha256" --pattern latest.json --pattern latest.json.sig
+          cmp latest.json verify-release/latest.json
+          cmp latest.json.sig verify-release/latest.json.sig
+          cmp "$SDIR_RELEASE_FILE.sha256" "verify-release/$SDIR_RELEASE_FILE.sha256"
+          (cd verify-release && sha256sum --check --strict "$SDIR_RELEASE_FILE.sha256")
+          gh release edit "$SDIR_RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest

@@ -113,6 +113,7 @@ pub fn list(path: &NativePath, hidden: bool) -> Result<Listing, String> {
 #[derive(Clone, Debug, Default)]
 pub struct Branch {
     pub expanded: bool,
+    pub followed: bool,
     pub loaded: bool,
     pub children: Vec<NativePath>,
     pub message: Option<String>,
@@ -173,6 +174,29 @@ impl Tree {
         target: &NativePath,
         expand_target: bool,
     ) -> (Option<NativePath>, bool) {
+        self.reveal_step(target, expand_target, false)
+    }
+
+    pub fn retain_followed_ancestors(&mut self, target: &NativePath) {
+        let native = target.to_path();
+        for (path, branch) in &mut self.nodes {
+            if branch.followed && (path == target || !native.starts_with(path.to_path())) {
+                branch.expanded = false;
+                branch.followed = false;
+            }
+        }
+    }
+
+    pub fn follow_current_step(&mut self, target: &NativePath) -> (Option<NativePath>, bool) {
+        self.reveal_step(target, false, true)
+    }
+
+    fn reveal_step(
+        &mut self,
+        target: &NativePath,
+        expand_target: bool,
+        follow: bool,
+    ) -> (Option<NativePath>, bool) {
         let target = tree_key(target.clone());
         let mut chain: Vec<_> = target
             .to_path()
@@ -202,13 +226,18 @@ impl Tree {
                     parent.children.push(path.clone());
                     parent.children.sort();
                 }
-                parent.expanded = true;
             }
         }
         let count = chain.len() - usize::from(!expand_target);
         for path in &chain[..count] {
             let n = self.nodes.get_mut(path).unwrap();
+            if !follow || !n.expanded {
+                n.followed = follow;
+            }
             n.expanded = true;
+        }
+        for path in &chain[..count] {
+            let n = self.nodes.get(path).unwrap();
             if !n.loaded {
                 if n.message.is_some() {
                     return (None, true);
@@ -257,6 +286,14 @@ impl Tree {
         }
     }
     pub fn begin(&mut self, path: &NativePath) -> Option<u64> {
+        self.begin_read(path, false)
+    }
+
+    pub fn begin_reveal(&mut self, path: &NativePath) -> Option<u64> {
+        self.begin_read(path, true)
+    }
+
+    fn begin_read(&mut self, path: &NativePath, reveal: bool) -> Option<u64> {
         let path = tree_key(path.clone());
         if !self.nodes.contains_key(&path) {
             return None;
@@ -266,9 +303,20 @@ impl Tree {
                 node.message = Some("읽기를 중단했습니다. 다시 시도하세요.".into());
             }
         }
-        self.prune(&path);
+        if !reveal {
+            self.prune(&path);
+            for ancestor in path.to_path().ancestors().skip(1) {
+                let ancestor = tree_key(NativePath::new(ancestor));
+                if let Some(branch) = self.nodes.get_mut(&ancestor) {
+                    branch.followed = false;
+                }
+            }
+        }
         self.serial += 1;
         let node = self.nodes.get_mut(&path).unwrap();
+        if !reveal {
+            node.followed = false;
+        }
         node.expanded = true;
         node.loaded = false;
         node.message = None;
@@ -293,8 +341,15 @@ impl Tree {
         };
         listing.folders = normalize_paths(listing.folders);
         let remaining = NODE_LIMIT.saturating_sub(self.nodes.len());
-        if listing.folders.len() > remaining {
-            listing.folders.truncate(remaining);
+        let mut added = 0;
+        listing.folders.retain(|path| {
+            if self.nodes.contains_key(path) {
+                return true;
+            }
+            added += 1;
+            added <= remaining
+        });
+        if added > remaining {
             listing.warning =
                 Some("트리 표시 한도 · 다른 가지를 접거나 폴더를 직접 여세요.".into());
         }
@@ -302,6 +357,16 @@ impl Tree {
             self.nodes.entry(p.clone()).or_default();
         }
         let node = self.nodes.get_mut(&path).unwrap();
+        if !node.children.is_empty() {
+            let revealed = std::mem::take(&mut node.children);
+            let listed: BTreeSet<_> = listing.folders.iter().cloned().collect();
+            listing
+                .folders
+                .extend(revealed.into_iter().filter(|path| !listed.contains(path)));
+            listing
+                .folders
+                .sort_by_cached_key(|p| (p.name().to_lowercase(), p.clone()));
+        }
         node.loaded = true;
         node.children = listing.folders;
         node.message = listing.warning;
@@ -350,6 +415,58 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn following_another_branch_keeps_manual_expansion_and_cached_descendants() {
+        let root = NativePath::new(if cfg!(windows) { r"C:\" } else { "/" });
+        let left = NativePath::new(root.to_path().join("left"));
+        let right = NativePath::new(root.to_path().join("right"));
+        let left_child = NativePath::new(left.to_path().join("child"));
+        let right_child = NativePath::new(right.to_path().join("child"));
+        let mut tree = Tree::new(vec![root.clone()]);
+        let root_read = tree.begin(&root).unwrap();
+        tree.finish(
+            root_read,
+            Ok(Listing {
+                folders: vec![left.clone(), right.clone()],
+                warning: None,
+            }),
+        );
+
+        assert_eq!(
+            tree.follow_current_step(&left_child),
+            (Some(left.clone()), false)
+        );
+        let left_read = tree.begin_reveal(&left).unwrap();
+        assert!(tree.rows().iter().any(|row| row.path == left_child));
+        tree.finish(
+            left_read,
+            Ok(Listing {
+                folders: vec![left_child.clone()],
+                warning: None,
+            }),
+        );
+        assert!(tree.nodes[&left].followed);
+
+        tree.retain_followed_ancestors(&right_child);
+        assert!(tree.nodes[&root].expanded);
+        assert!(!tree.nodes[&left].expanded);
+        assert!(tree.nodes[&left].loaded);
+        assert!(!tree.rows().iter().any(|row| row.path == left_child));
+        assert_eq!(
+            tree.follow_current_step(&right_child),
+            (Some(right.clone()), false)
+        );
+
+        tree.retain_followed_ancestors(&left_child);
+        assert_eq!(tree.follow_current_step(&left_child), (None, true));
+        assert!(tree.rows().iter().any(|row| row.path == left_child));
+        let _ = tree.begin(&left_child).unwrap();
+        tree.retain_followed_ancestors(&right_child);
+        assert!(tree.nodes[&left].expanded);
+        assert!(!tree.nodes[&left].followed);
+    }
+
     #[test]
     fn collapse_cancels_descendants_and_rejects_stale_replies() {
         let root = NativePath::new("root");
@@ -378,6 +495,10 @@ mod tests {
     }
     #[test]
     fn folders_only_and_bounded_listing_never_reads_descendants() {
+        // Keep the parent path short enough to reach the item limit before the response size limit.
+        #[cfg(target_os = "macos")]
+        let d = tempfile::tempdir_in("/tmp").unwrap();
+        #[cfg(not(target_os = "macos"))]
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("file.txt"), b"file").unwrap();
         fs::create_dir(d.path().join("nested")).unwrap();
@@ -389,7 +510,7 @@ mod tests {
         }
         let l = list(&NativePath::new(d.path()), true).unwrap();
         assert_eq!(l.folders.len(), CHILD_LIMIT);
-        assert!(l.warning.is_some());
+        assert!(l.warning.is_some_and(|warning| warning.contains("1,000개")));
         let root = NativePath::new(d.path());
         let mut t = Tree::new(vec![root.clone()]);
         let id = t.begin(&root).unwrap();

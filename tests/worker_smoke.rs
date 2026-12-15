@@ -324,6 +324,15 @@ fn native_app_history_copy_move_rename_folder_and_recycle_round_trip() {
     assert!(!a.join("empty").exists());
     let _ = reverse(undo);
     assert!(a.join("empty").is_dir());
+    std::fs::write(a.join("empty").join("keep.txt"), b"original folder").unwrap();
+    let duplicate = run_action(&FileAction::NewFolder {
+        destination: NativePath::new(&a),
+        name: "empty".into(),
+    });
+    assert!(!duplicate.ok);
+    assert!(duplicate.destinations.is_empty() && duplicate.undo.is_none());
+    assert_eq!(std::fs::read(a.join("empty").join("keep.txt")).unwrap(), b"original folder");
+    assert_eq!(std::fs::read_dir(&a).unwrap().count(), 1);
     let recycle = run_action(&FileAction::Recycle {
         sources: vec![NativePath::new(b.join("renamed.txt"))],
     });
